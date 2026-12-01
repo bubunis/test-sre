@@ -1,5 +1,5 @@
 # ---- Stage 1: install dependencies into a virtual environment ----
-FROM python:3.11-slim AS builder
+FROM python:3.15-slim AS builder
 
 # Set this to the same version as `uv --version` on your machine,
 # so the build can read the uv.lock you created.
@@ -19,7 +19,7 @@ RUN uv sync --frozen --no-dev --no-install-project
 
 # ---- Stage 2: minimal runtime ----
 # Same base as the builder, so the venv's Python path still matches
-FROM python:3.11-slim
+FROM python:3.15-slim
 
 ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
