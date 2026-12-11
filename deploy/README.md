@@ -114,7 +114,7 @@ Installed by `up.sh` (skip with `OBSERVABILITY=0`) into namespace `observability
 api, grpc ──OTLP──▶ otel-collector ──▶ Tempo (traces)
                                    └─▶ Loki  (logs, email masked)
 Prometheus ──scrape (ServiceMonitor)──▶ api /metrics, grpc :9090/metrics
-Grafana ──▶ Prometheus, Loki, Tempo   (same 7 dashboards and data source UIDs as Compose)
+Grafana ──▶ Prometheus, Loki, Tempo   (same 4 dashboards and data source UIDs as Compose)
 ```
 
 - The dashboards are the same JSON files as Compose. A labelled ConfigMap is picked up by Grafana's sidecar, so there's one copy of each dashboard.
@@ -199,7 +199,7 @@ Postgres stays on the node that holds its volume (local storage, like a zonal di
 - **More traffic.** The HPAs add API and Go pods on CPU (`./deploy/kind/load.sh` shows it). The limits after that are the database (5 API pods × 10 connections = 50, the `token_api` limit) and a single Redis; next steps would be PgBouncer and Redis replicas.
 - **A node goes away.** Pods are spread over two zones with PodDisruptionBudgets; `CHAOS=1 smoke.sh` drains a worker under load and checks `/token` keeps working. Postgres can't move off its node (local volume), which is why production would use a managed or replicated database.
 - **Redis or the Go service fails.** The Go pods go not-ready but aren't restarted (restarting wouldn't fix Redis), `/token` returns 503 within the 2 s deadline, and the API recovers by itself when they're back. The Dependencies dashboard and the burn-rate alert show it.
-- **Debugging a slow or failing request.** Start from the alert or the Overview panel, open an example trace from the Traces dashboard, see which span is slow, then read that request's logs by its trace id.
+- **Debugging a slow or failing request.** Start from the alert or the Overview panel, open an example trace in Explore → Tempo, see which span is slow, then read that request's logs by its trace id.
 - **A bad deploy.** In GitOps mode, revert the commit and Argo CD rolls back; rollouts never drop below the desired replica count (`maxUnavailable: 0`).
 
 ## Not here yet

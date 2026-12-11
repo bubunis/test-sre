@@ -4,7 +4,7 @@ A small service that hands out short-lived tokens. A Python API checks a user's 
 
 It runs with Docker Compose for quick local work, and on a three-node kind cluster (Helm, optionally Argo CD) for the full setup.
 
-**Reviewing this?** Open [`docs/guide/index.html`](docs/guide/index.html) in a browser for a step-by-step lab of the whole assignment.
+**Reviewing this?** Start with [`REVIEW.md`](REVIEW.md): what to read, in what order, and what you can skip. To try it out step by step, open [`docs/guide/index.html`](docs/guide/index.html) in a browser.
 
 ## Architecture
 
@@ -62,7 +62,7 @@ Grafana is at <http://127.0.0.1:3000> (on kind, run `ui.sh` first). User `admin`
 cat secrets/grafana_admin_password.txt; echo
 ```
 
-Seven dashboards are under **Dashboards → Token Service**: SLOs (error budgets and burn rates), Overview, Security & Auth, Logs, Traces, Runtime, and Dependencies (DB pool, Redis queue).
+Four dashboards are under **Dashboards → Token Service**: SLOs (error budgets and burn rates), Overview, Security & Auth, and Dependencies (DB pool, Redis queue). For logs and traces, use **Explore**.
 
 To follow one request across both services:
 

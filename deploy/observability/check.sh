@@ -30,7 +30,7 @@ forward() {  # forward <service> <local port> <remote port> <health path>
   kubectl -n "$OBS" rollout status "$(kubectl -n "$OBS" get deploy,sts -o name | grep -m1 "/$svc$" || echo "deploy/$svc")" --timeout=180s >/dev/null 2>&1
   kubectl -n "$OBS" port-forward --address 127.0.0.1 "svc/$svc" "$lp:$rp" >/dev/null 2>&1 &
   PF_PIDS+=($!)
-  for i in $(seq 1 30); do
+  for i in {1..30}; do
     curl -s -o /dev/null -m 2 "http://127.0.0.1:$lp$path" && return 0
     sleep 2
   done
@@ -68,13 +68,13 @@ forward kps-prometheus 19090 9090 /-/ready
 forward loki 13100 3100 /ready
 forward tempo 13200 3200 /ready
 
-# --- traffic, so there is something to find --------------------------------
+# traffic, so there is something to find
 IMAGE=$(kubectl -n $APP get deploy token-service-api -o jsonpath='{.spec.template.spec.containers[0].image}')
 JWT=$(docker run --rm --user "$(id -u):$(id -g)" \
   -v "$PWD/secrets/jwt_dev_private.pem:/run/dev/jwt.key:ro" \
   -v "$PWD/scripts/dev_token.py:/run/dev/dev_token.py:ro" \
   "$IMAGE" python /run/dev/dev_token.py login-service token:mint 900)
-for _ in $(seq 1 20); do
+for i in {1..20}; do
   curl -s -o /dev/null -X POST "$API/token" -H "Authorization: Bearer $JWT" \
     -H "Content-Type: application/json" -d '{"user_email":"alice@example.com"}'
 done
@@ -139,8 +139,8 @@ retry 60 datasources_loaded
 for uid in prometheus loki tempo; do
   check "data source '$uid'"               grep -q "\"uid\":\"$uid\"" <<<"$DS"
 done
-dashboards() { test "$(curl -s -u "$GF_AUTH" "$GRAFANA/api/search?type=dash-db&query=Token" | grep -o '"uid":' | wc -l)" -ge 7; }
-check "7 token dashboards loaded"          retry 60 dashboards
+dashboards() { test "$(curl -s -u "$GF_AUTH" "$GRAFANA/api/search?type=dash-db&query=Token" | grep -o '"uid":' | wc -l)" -ge 4; }
+check "4 token dashboards loaded"          retry 60 dashboards
 check "SLO dashboard loaded"              curl -sf -u "$GF_AUTH" -o /dev/null "$GRAFANA/api/dashboards/uid/token-slo"
 
 echo

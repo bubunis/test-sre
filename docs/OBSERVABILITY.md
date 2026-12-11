@@ -22,16 +22,15 @@ The data sources are set up automatically. From a log line you can jump to its t
 
 ## Dashboards
 
-Seven dashboards load automatically under **Dashboards → Token Service**:
+Four dashboards load automatically under **Dashboards → Token Service**:
 
 - **SLOs:** the two SLOs for `POST /token` (99.5% without a 5xx, 95% under 0.5 s). For each: the SLI and the error budget left over the SLO window, budget burndown, burn rate in every window the alerts use, and which SLO alerts are firing. Below that, an error budget policy and a context row (traffic, 4xx share, latency percentiles, failed mint RPCs, Postgres pool, Redis queue) that helps explain a burn.
 
 - **Overview:** is it healthy? Availability against the 99.5% target, request rate, error ratios, mint latency, which services are up, and the latest errors.
 - **Security & Auth:** who's being refused and why, unknown-user lookups (a sign of someone probing), requests per calling service, and any direct calls to the Go service with invalid lifetimes.
-- **Logs Explorer:** filter by service, level and text. It also has a check that shows when a service stops sending logs.
-- **Traces:** slow requests, failed requests, and requests from one caller. Click through to the full trace.
-- **Runtime & Resources:** memory, CPU, file handles, goroutines and garbage collection, to spot leaks or pressure.
 - **Dependencies:** RED metrics for the gRPC calls, the database connection pool (in use, waits, timeouts), and the Redis audit queue (depth, pending, processing time).
+
+Logs and traces don't need their own dashboards: **Explore** with Loki or Tempo does it, and links between the two.
 
 On Kubernetes there are also SLO alerts for `/token` (99.5% availability and 95% under 0.5 s, with fast and slow burn-rate alerts) and alerts for the dependencies. They show in Prometheus (`:9091/alerts`), in Grafana → Alerting, and on the SLOs dashboard. In Compose there are no alert rules, so the SLOs dashboard shows the numbers but no alerts. Prometheus keeps 2 days on kind and 15 in Compose, so "30 days" covers what is stored.
 
@@ -64,11 +63,11 @@ What each scenario does, and what you should see:
 | `baseline` | Mostly valid requests from 3 callers, plus some unknown users and bad tokens | Steady traffic on Overview; three callers on Security |
 | `unknown-users` | Valid callers ask for users that don't exist | 404s and unknown-user lookups climb |
 | `auth-attack` | Missing, garbage, expired and wrong-scope JWTs | A 4xx spike; rejected JWTs split by reason |
-| `spike` | A short burst of 25 requests a second | Request rate, latency, goroutines and CPU jump |
+| `spike` | A short burst of 25 requests a second | Request rate and latency jump on Overview |
 | `ttl-abuse` | Calls the Go service directly with invalid lifetimes | "Rejected token lifetimes" goes red; `invalid ttl requested` warnings in the logs |
 | `redis-outage` | Stops Redis for 45 s | Mint errors, 5xx, `redis error` logs, failed traces |
 | `token-outage` | Stops the Go service for 45 s | 5xx, and the Go service shows DOWN on the scrape timeline |
-| `db-outage` | Stops Postgres for 45 s | 5xx and failed database spans on Traces |
+| `db-outage` | Stops Postgres for 45 s | 5xx, and failed database spans in Explore → Tempo |
 
 If a panel stays empty, widen the time range, check that the scenario actually ran (its summary should show status codes), and wait half a minute for the data to arrive.
 

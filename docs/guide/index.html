@@ -292,7 +292,7 @@ token_events_queue_depth
 histogram_quantile(0.95, sum by (le) (rate(token_event_processing_seconds_bucket[5m])))</pre></div>
     </li>
   </ol>
-  <div class="why"><b>Why.</b> RED for every endpoint tells me users are affected; saturation of the pool and the queue tells me what's about to be. The seven dashboards are JSON in git and load the same way in Compose and on Kubernetes.</div>
+  <div class="why"><b>Why.</b> RED for every endpoint tells me users are affected; saturation of the pool and the queue tells me what's about to be. The four dashboards are JSON in git and load the same way in Compose and on Kubernetes.</div>
 </section>
 
 <section class="mission" id="m6" data-title="Break something">

@@ -1,0 +1,8 @@
+# Generated or machine-maintained files. GitHub folds these in diffs and
+# leaves them out of the language stats, so reviewers see the real changes.
+observability/grafana/provisioning/dashboards/json/*.json linguist-generated=true
+python-service/token_pb2.py      linguist-generated=true
+python-service/token_pb2_grpc.py linguist-generated=true
+golang-service/proto/*.pb.go     linguist-generated=true
+python-service/uv.lock           linguist-generated=true
+golang-service/go.sum            linguist-generated=true

@@ -68,6 +68,8 @@ CI runs on every push and pull request to `main`:
 
 ```text
 .
+├── REVIEW.md                    # what to read first, and what to skip
+├── .gitattributes               # marks generated files, so GitHub folds them in diffs
 ├── docker-compose.yml           # services, secrets, published ports
 ├── deploy/                      # Kubernetes: kind scripts, Helm chart, observability, Argo CD (see deploy/README.md)
 ├── scripts/
@@ -104,7 +106,7 @@ CI runs on every push and pull request to `main`:
 │   ├── prometheus/prometheus.yml
 │   └── grafana/provisioning/
 │       ├── datasources/datasources.yaml
-│       └── dashboards/          # dashboards.yaml + json/ (the 7 dashboards)
+│       └── dashboards/          # dashboards.yaml + json/ (the 4 dashboards)
 ├── docs/
 │   ├── OBSERVABILITY.md         # dashboards, scenarios, queries
 │   ├── DEVELOPMENT.md           # this file
