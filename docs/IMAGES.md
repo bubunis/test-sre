@@ -73,16 +73,19 @@ kubectl -n token-service describe pod <pod> | sed -n '/Events/,$p'
 | timeout, `TLS handshake`, `no such host` | The node can't reach the registry | Check the node's network and DNS; `docker exec token-service-worker crictl pull <image>` |
 | No pod at all, and Argo CD shows the sync failed with Kyverno's `denied the request` | The image isn't signed by main's CI, has no digest, or isn't allowed. Kyverno refuses the Deployment itself, so no pod is ever created | Deploy only digests from `images.yaml`. Find out how a different image got into git before allowing anything |
 
-**Practise it.** `./deploy/kind/image-pull-drill.sh` removes the API image from the worker nodes and replaces one pod. With local images the new pod goes to `ImagePullBackOff` while the API keeps answering, and the script recovers with `kind load`. With registry images the node simply pulls the digest again. CI runs the drill on every kind run.
+**Practise it.** `./deploy/kind/image-pull-drill.sh` removes the API image from the worker nodes and replaces one pod. With local images the new pod goes to `ImagePullBackOff` while the API keeps answering, and the script recovers with `kind load`. With registry images the node pulls the digest again. CI runs the drill on every kind run.
 
 ## One-time setup on GitHub
 
 - **Make the two packages public**, after the first main build: GitHub → your profile → Packages → `test-sre/token-api` (and `token-grpc`) → Package settings → Change visibility → Public. New GHCR packages start private, and the kind nodes and Kyverno pull without credentials.
 - **Let the promote job push to main.** Settings → Actions → General → Workflow permissions doesn't need changing (the job asks for `contents: write` itself), but a branch protection rule or ruleset that requires pull requests on main blocks the bot's commit. If you add one, allow GitHub Actions to bypass it, or change `promote` to open a pull request instead.
+- **Test the first signed images.** The promote commit doesn't start workflows, so once the packages are public, run Actions → Kubernetes (kind) → Run workflow on main. Its image-policy job then checks the real signatures; before that it skips the "signed images" cases.
 - **Pull after merging.** Each main build adds the bot's commit, so update your local main (`git pull`) before you branch again.
 
 ## Known limits
 
+- Publishing waits for the jobs in `ci.yml`, not for the kind workflow (`kubernetes.yml`), which runs separately. Both run on every pull request, so a change normally reaches main having passed both.
+- Every push to main builds and promotes new images, even for a docs-only change; the builds aren't byte-for-byte reproducible, so the digests usually change.
 - The SBOM describes the amd64 image. The arm64 image has the same packages, but its SBOM isn't attached separately.
 - Kyverno runs one replica on the laptop and fails closed: while it restarts, no new pod can start in `token-service`. Production would run three.
 - The policies name this repository (`bubunis/test-sre`). A fork must change them, and `images.yaml`, to its own path.

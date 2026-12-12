@@ -178,12 +178,12 @@ docker images | grep sre-assignment</pre></div>
 
 <section class="mission" id="m2" data-title="Start the Kubernetes cluster">
   <header><h2>Mission 2. Start the Kubernetes cluster</h2><span class="time">8 minutes</span><span class="req">Kubernetes</span><label class="donebox"><input type="checkbox"> Done</label></header>
-  <p>A kind cluster with one control plane and two workers labelled as two zones. <code>up.sh</code> builds the images for your CPU, loads them into the nodes, creates the Secrets from <code>secrets/</code>, and installs metrics-server, the observability stack and the app.</p>
+  <p>A kind cluster with one control plane and two workers labelled as two zones. <code>up.sh</code> builds the images for your CPU, loads them into the nodes, creates the Secrets from <code>secrets/</code>, and installs metrics-server, the observability stack and the app. (GitOps mode skips the build: it runs the signed images CI published.)</p>
   <ol class="steps">
     <li>Bring it up. Pick one mode:
       <div class="cmd"><pre>./deploy/kind/up.sh              # plain: helm installs everything (works offline)
 # or
-GITOPS=1 ./deploy/kind/up.sh     # Argo CD installs everything from GitHub (see Mission 9)</pre></div>
+GITOPS=1 ./deploy/kind/up.sh     # Argo CD installs everything from GitHub, with the signed images (see Mission 9)</pre></div>
       <div class="out"><span class="lbl">You should see (last lines)</span><pre>NAME                                  READY   STATUS    NODE
 token-service-api-7c9…                1/1     Running   token-service-worker
 token-service-api-7c9…                1/1     Running   token-service-worker2
@@ -369,6 +369,8 @@ loki                    Synced        Healthy
 tempo                   Synced        Healthy
 otel-collector          Synced        Healthy
 kube-prometheus-stack   Synced        Healthy
+kyverno                 Synced        Healthy
+image-policy            Synced        Healthy
 token-service           Synced        Healthy</pre></div>
       The UI is on <a href="https://127.0.0.1:8443">https://127.0.0.1:8443</a> while <code>ui.sh</code> runs (user <code>admin</code>; it prints the password).
     </li>

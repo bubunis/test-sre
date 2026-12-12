@@ -16,8 +16,8 @@ containerised it, deployed it to Kubernetes, and added the observability.
 | App code (Python + Go, without tests) | about 1,600 | Yes |
 | Tests | about 800 | Spot-check |
 | Helm chart | about 1,000 | values.yaml and three templates |
-| Argo CD (GitOps) | about 300 | One file |
-| Deploy and test scripts | about 950 | Skim |
+| Argo CD (GitOps) and image policies | about 450 | Two files |
+| Deploy and test scripts | about 1,250 | Skim |
 | Grafana dashboards (JSON) | about 5,300 | No. Look at them in Grafana |
 | Generated code and lock files | about 2,000 | No |
 
@@ -45,8 +45,12 @@ Generated files are marked in `.gitattributes`, so GitHub folds them in diffs.
    the burn-rate alerts.
 9. `deploy/gitops/apps/templates/apps.yaml`: what Argo CD installs, in which
    order.
-10. `.github/workflows/ci.yml`: tests, image builds, an end-to-end run and the
-    security scans.
+10. `.github/workflows/ci.yml`: tests, image builds, an end-to-end run, the
+    security scans, and on main the publish (push, scan, sign, SBOM) and
+    promote jobs.
+11. `deploy/gitops/image-policy/`: the two Kyverno policies that let only
+    signed images, by digest, run in the app namespace. `docs/IMAGES.md`
+    explains the whole image path.
 
 ## What you can skip
 
@@ -57,12 +61,16 @@ Generated files are marked in `.gitattributes`, so GitHub folds them in diffs.
 
 ## How it's checked
 
-On every push, CI runs the lint checks (Ruff, gofmt, YAML and JSON: the same
-pre-commit hooks as on a laptop), the Go and Python unit tests, builds both
-images, runs an end-to-end flow on Docker Compose, and scans for secrets and
-known vulnerabilities. A second workflow builds a three-node kind cluster on amd64
+On every push, CI runs the lint checks (Ruff, gofmt, YAML and JSON, image
+pins: the same pre-commit hooks as on a laptop), the Go and Python unit tests,
+builds both images, runs an end-to-end flow on Docker Compose, and scans for
+secrets and known vulnerabilities (a fixable HIGH or CRITICAL image finding
+fails the build). A second workflow builds a three-node kind cluster on amd64
 and arm64, deploys everything through Argo CD, and runs `smoke.sh`,
-`check.sh` and `policy-check.sh` against it.
+`check.sh`, `policy-check.sh` and an image-pull drill against it; a third job
+checks the Kyverno image policies with allowed and refused images. On main,
+the images are pushed to GHCR, signed, and their digests committed for Argo
+CD to deploy.
 
 ## Known gaps
 

@@ -7,7 +7,7 @@ What I show, in order, and the commands for each. Start the cluster before the c
 ```bash
 docker compose down
 git push                                   # GitOps mode deploys what's on GitHub
-GITOPS=1 ./deploy/kind/up.sh               # or plain ./deploy/kind/up.sh
+GITOPS=1 ./deploy/kind/up.sh               # signed images from GHCR; or plain ./deploy/kind/up.sh
 ./deploy/observability/ui.sh               # leave running: Grafana :3000, Prometheus :9091, Argo CD :8443
 API=http://127.0.0.1:8080 bash scripts/scenarios.sh baseline 600 &   # live traffic on the dashboards
 ```
@@ -24,6 +24,16 @@ kubectl -n argocd get applications                     # GitOps mode: all Synced
 ```
 
 Points to make: probes on every pod (HTTP for the API, native gRPC for the Go service); requests and limits; non-root, read-only, restricted Pod Security; ConfigMaps for settings and Secrets mounted as files; services find each other by Kubernetes DNS.
+
+In GitOps mode, show that only signed images run:
+
+```bash
+kubectl -n token-service get deploy -o custom-columns=NAME:.metadata.name,IMAGE:.spec.template.spec.containers[0].image
+kubectl -n token-service set image deploy/token-service-api api=ghcr.io/bubunis/test-sre/token-api:latest --dry-run=server   # refused: a tag, not a digest
+kubectl -n token-service set image deploy/token-service-api api=token-api:dev --dry-run=server                               # refused: not a signed image
+```
+
+Points to make: the images are referenced by digest from `deploy/gitops/apps/images.yaml`, which CI commits after the scan and the signature; Kyverno checks the signature's identity (main's CI workflow) and the signed SBOM at admission; rollback is reverting that commit. Details in `docs/IMAGES.md`.
 
 ## 2. One request, end to end (5 min)
 

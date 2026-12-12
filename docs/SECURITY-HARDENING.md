@@ -4,7 +4,7 @@ This is my running log of the security work on the token service: what I changed
 
 I used Claude to help draft some of the code, tests and docs. I reviewed every change, ran the tests myself, and made the calls on what to fix and in which order.
 
-*Last updated: 24 November 2026*
+*Last updated: 12 December 2026*
 
 ## Where things stand
 
@@ -16,6 +16,7 @@ I used Claude to help draft some of the code, tests and docs. I reviewed every c
 - **Step 5 – least-privilege DB user:** done (`token_api`, read-only, in the review fixes)
 - **Kubernetes – restricted pods, NetworkPolicies:** done (Step 2b's goal, reached on Kubernetes)
 - **QA review fixes:** done for the high and medium findings (see below)
+- **Supply chain – images:** done. Pinned base images, blocking scans, signed images by digest enforced by Kyverno (see below and [IMAGES.md](IMAGES.md))
 
 ## What I started with
 
@@ -115,6 +116,18 @@ What JWT doesn't solve yet: it proves *who* is calling, not *which users* that c
 
 **QA review fixes.** A review of the whole repo found, among others: the API used the Postgres superuser; the email-masking regex took 3.4 s on a 64 KB value (quadratic), and the email field had no length limit; Redis had no memory cap and `/token` no rate limit; a Postgres outage returned 500 instead of 503. Fixed: the read-only `token_api` login, a 254-character limit and capped redaction (1 MB now takes milliseconds), `maxmemory 200mb` with `volatile-ttl`, a per-caller token bucket (429 with `Retry-After`), and 503 on database errors. Each fix has a unit test or a check in `smoke.sh`.
 
+**Image supply chain.** I went through a container image standard and found the images were built well (multi-stage, non-root, distroless for Go) but nothing guaranteed that what ran was what CI had built and scanned. GitOps mode deployed images built on the laptop, by tag, and the Trivy scan only reported. Now:
+
+- Base and third-party images are pinned by digest (`scripts/pin-images.sh`, a pre-commit hook fails on a tag-only image). The Python runtime image no longer has pip, setuptools or wheel, which were Trivy's two HIGH findings.
+- Trivy fails the build on a fixable HIGH or CRITICAL finding. An exception needs an owner and an expiry date in `.trivyignore`.
+- On main, CI builds each image once (amd64 + arm64), pushes it to GHCR, scans the pushed digest, then signs it with cosign (keyless, the workflow's GitHub identity) and attaches an SPDX SBOM and SLSA provenance. A second job commits the digests to `deploy/gitops/apps/images.yaml`; that commit is the deployment, and reverting it is the rollback.
+- In GitOps mode Argo CD installs Kyverno. Its two policies refuse any pod in `token-service` whose images aren't ours and signed by main's CI, or pinned Postgres/Redis, all by digest.
+- A nightly job rescans the deployed digests.
+
+**How I tested it.** The `image-policy` CI job installs Kyverno and the policies on a small kind cluster and asks the API server (dry run) about six cases: the signed chart is admitted; our image by tag, a local build, Postgres by tag, a Deployment with a tag, and our signed image under a policy that expects a different signer are all refused, each by our policy. The kind job runs an image-pull drill: the API image is removed from both workers, a new pod goes to `ImagePullBackOff` while the other replica keeps serving, and `kind load` recovers it.
+
+**What I didn't get to check here:** the first publish and the first policy test against real signatures happen on the first main build after this change. If the SBOM attestation check gives trouble, that validation in `signed-images.yaml` is the one to look at first.
+
 ## Still open
 
 - **Any authenticated caller can request any user.** Needs per-client grants.
@@ -130,7 +143,7 @@ What JWT doesn't solve yet: it proves *who* is calling, not *which users* that c
 
 1. mTLS between the API and the Go service.
 2. Per-client grants, hashed token storage, permissions stored with the token.
-3. Compose hardening (healthchecks, read-only, pinned images) and image scanning in CI.
+3. Compose hardening (healthchecks, read-only containers).
 
 ## Commands I keep reaching for
 

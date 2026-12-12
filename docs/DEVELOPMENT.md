@@ -71,13 +71,19 @@ pre-commit run --all-files        # check everything by hand
 
 Without pre-commit: `ruff check --fix . && ruff format .` from the repo root, and `gofmt -l -w golang-service`.
 
+Two hooks are about images. One fails when a `FROM` or `image:` line in the Dockerfiles, `docker-compose.yml` or the Helm values has a tag but no digest; `scripts/pin-images.sh` adds the digests (it needs Docker and internet access). The other checks that every line in `.trivyignore` has an expiry date and an owner. More in [IMAGES.md](IMAGES.md).
+
 ## CI
 
 CI runs on every push and pull request to `main`:
 
 - **`ci.yml`, lint:** the same pre-commit hooks (gitleaks is skipped there, because the security job scans the full history).
 - **`ci.yml` (Docker Compose):** unit tests and image builds; `/health` and the Go `/metrics` respond; requests without a valid JWT get 401 or 403; a valid JWT gets alice's token with the right permissions, and the token is in Redis.
-- **`kubernetes.yml` (kind):** the same scripts as on a laptop (`up.sh`, `CHAOS=1 smoke.sh`, `check.sh`, `policy-check.sh`), deploying through Argo CD, on amd64, and also on arm64 when the repo is public.
+- **`ci.yml`, security scans:** gitleaks over the full history, govulncheck, pip-audit, and Trivy on both images (fails on a fixable HIGH or CRITICAL finding).
+- **`ci.yml`, on main only:** `publish-images` pushes both images to GHCR, scans them, signs them and attaches an SBOM and provenance; `promote` commits their digests to `deploy/gitops/apps/images.yaml`. See [IMAGES.md](IMAGES.md).
+- **`kubernetes.yml` (kind):** the same scripts as on a laptop (`up.sh`, `CHAOS=1 smoke.sh`, `check.sh`, `policy-check.sh`, `image-pull-drill.sh`), deploying the pull request's own images through Argo CD, on amd64, and also on arm64 when the repo is public.
+- **`kubernetes.yml`, image policy:** Kyverno and the image policies on a small kind cluster: the signed images are admitted, tags, local builds and other signers are refused.
+- **`image-rescan.yml`:** every night, Trivy on the deployed digests with the latest vulnerability data.
 
 ## Project layout
 
@@ -86,6 +92,7 @@ CI runs on every push and pull request to `main`:
 ├── REVIEW.md                    # what to read first, and what to skip
 ├── ruff.toml                    # Python lint and format settings
 ├── .pre-commit-config.yaml      # checks that run on git commit
+├── .trivyignore                 # accepted vulnerabilities, each with an owner and an expiry
 ├── .gitattributes               # marks generated files, so GitHub folds them in diffs
 ├── docker-compose.yml           # services, secrets, published ports
 ├── deploy/                      # Kubernetes: kind scripts, Helm chart, observability, Argo CD (see deploy/README.md)
@@ -94,7 +101,10 @@ CI runs on every push and pull request to `main`:
 │   ├── dev-token.sh             # prints a signed dev JWT
 │   ├── dev_token.py             # used by dev-token.sh
 │   ├── demo-request.sh          # one request: prints its trace id and the Loki query
-│   └── scenarios.sh             # dev only: traffic, attacks and outages for the dashboards
+│   ├── scenarios.sh             # dev only: traffic, attacks and outages for the dashboards
+│   ├── pin-images.sh            # pins base and third-party images by digest
+│   ├── scan-image.sh            # Trivy scan, used by CI
+│   └── deployed-images.sh       # reads/writes the digests GitOps deploys (images.yaml)
 ├── secrets/                     # created locally, git-ignored
 ├── protos/token.proto           # gRPC definition
 ├── python-service/
@@ -130,8 +140,9 @@ CI runs on every push and pull request to `main`:
 │   ├── SECURITY-HARDENING.md    # my notes on the hardening work
 │   ├── CONFIGURATION.md         # every setting and secret
 │   ├── DEMO.md                  # the live demo, step by step
+│   ├── IMAGES.md                # how images are built, signed and deployed; image-pull runbook
 │   └── guide/index.html         # reviewer lab
-└── .github/workflows/           # ci.yml (Compose), kubernetes.yml (kind)
+└── .github/workflows/           # ci.yml (Compose, publish), kubernetes.yml (kind), image-rescan.yml (nightly)
 ```
 
 ## Changing the proto, and habits
