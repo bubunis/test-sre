@@ -44,3 +44,8 @@ repos:
         language: pygrep
         entry: '^(?!#|\s*$|\S+\s+exp:\d{4}-\d{2}-\d{2}\s+owner:\S+)'
         files: ^\.trivyignore$
+      - id: images-pinned
+        name: images are pinned by digest (run scripts/pin-images.sh)
+        language: pygrep
+        entry: '^\s*(FROM|image:)\s+(--platform=\S+\s+)?"?[a-z0-9][^\s"@]*:[^\s"@]+"?(\s|$)'
+        files: (^|/)Dockerfile$|^docker-compose\.yml$|^deploy/helm/token-service/values\.yaml$
