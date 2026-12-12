@@ -1,6 +1,22 @@
 {{- $c := .Values.charts }}
-# Sync waves: -3 project, -2 cluster add-ons and dashboards, -1 observability,
-# 0 the app (its ServiceMonitors and rules need the Prometheus CRDs from wave -1).
+{{- $registry := eq .Values.imageSource "registry" }}
+{{- if not (has .Values.imageSource (list "registry" "local")) }}
+{{- fail "imageSource must be registry or local" }}
+{{- end }}
+{{- /* The app's images: the signed digests from images.yaml, or the local tag */}}
+{{- $apiImage := dict "tag" .Values.imageTag }}
+{{- $grpcImage := dict "tag" .Values.imageTag }}
+{{- if $registry }}
+{{- $img := .Values.images | default dict }}
+{{- if not (and $img.api $img.grpc $img.api.digest $img.grpc.digest) }}
+{{- fail "imageSource=registry but deploy/gitops/apps/images.yaml has no digests yet: let CI publish from main first, or use imageSource=local" }}
+{{- end }}
+{{- $apiImage = dict "repository" $img.api.repository "digest" $img.api.digest }}
+{{- $grpcImage = dict "repository" $img.grpc.repository "digest" $img.grpc.digest }}
+{{- end }}
+# Sync waves: -3 project, -2 cluster add-ons and dashboards, -1 observability
+# and the image policies, 0 the app (its ServiceMonitors and rules need the
+# Prometheus CRDs from wave -1; its pods are checked by the policies).
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata:
@@ -20,6 +36,7 @@ spec:
     - { server: https://kubernetes.default.svc, namespace: token-service }
     - { server: https://kubernetes.default.svc, namespace: observability }
     - { server: https://kubernetes.default.svc, namespace: kube-system }
+    - { server: https://kubernetes.default.svc, namespace: kyverno }
   # kube-prometheus-stack and metrics-server install CRDs, RBAC, webhooks and an APIService
   clusterResourceWhitelist:
     - { group: "*", kind: "*" }
@@ -35,5 +52,11 @@ spec:
 {{ include "app" (dict "root" . "name" "otel-collector" "wave" -1 "namespace" "observability" "chart" $c.otelCollector "valuesFile" "deploy/observability/values/otel-collector.yaml") }}
 ---
 {{ include "app" (dict "root" . "name" "kube-prometheus-stack" "release" "kps" "wave" -1 "namespace" "observability" "chart" $c.kps "valuesFile" "deploy/observability/values/kube-prometheus-stack.yaml" "serverSide" true) }}
+{{- if $registry }}
 ---
-{{ include "app" (dict "root" . "name" "token-service" "wave" 0 "namespace" "token-service" "path" "deploy/helm/token-service" "helm" (dict "releaseName" "token-service" "valuesObject" (dict "api" (dict "image" (dict "tag" .Values.imageTag)) "grpc" (dict "image" (dict "tag" .Values.imageTag)) "otel" (dict "endpoint" "http://otel-collector.observability.svc:4317") "metrics" (dict "serviceMonitor" (dict "enabled" true))))) }}
+{{ include "app" (dict "root" . "name" "kyverno" "wave" -2 "namespace" "kyverno" "chart" $c.kyverno "valuesFile" "deploy/platform/values/kyverno.yaml" "serverSide" true) }}
+---
+{{ include "app" (dict "root" . "name" "image-policy" "wave" -1 "namespace" "kyverno" "path" "deploy/gitops/image-policy") }}
+{{- end }}
+---
+{{ include "app" (dict "root" . "name" "token-service" "wave" 0 "namespace" "token-service" "path" "deploy/helm/token-service" "helm" (dict "releaseName" "token-service" "valuesObject" (dict "api" (dict "image" $apiImage) "grpc" (dict "image" $grpcImage) "otel" (dict "endpoint" "http://otel-collector.observability.svc:4317") "metrics" (dict "serviceMonitor" (dict "enabled" true))))) }}

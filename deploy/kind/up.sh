@@ -4,8 +4,11 @@
 # Usage (from the repo root):  ./deploy/kind/up.sh
 #   OBSERVABILITY=0 ./deploy/kind/up.sh   # app only, skip Prometheus/Grafana/Loki/Tempo
 #   PLATFORM=0 ./deploy/kind/up.sh        # skip metrics-server
-#   GITOPS=1 ./deploy/kind/up.sh          # let Argo CD deploy everything from git (push your branch first)
-# Re-run it after a code change: it rebuilds, reloads and rolls out the new images.
+#   GITOPS=1 ./deploy/kind/up.sh          # let Argo CD deploy everything from git (push your branch first),
+#                                         # with the signed images CI published (deploy/gitops/apps/images.yaml)
+#   GITOPS=1 IMAGE_SOURCE=local ./deploy/kind/up.sh   # same, with images built here (what CI tests)
+# Re-run it after a code change: it rebuilds, reloads and rolls out the new images
+# (not in GitOps mode with registry images: there git decides which images run).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 source deploy/kind/platform.sh
@@ -20,6 +23,13 @@ HELM_TIMEOUT="${HELM_TIMEOUT:-5m}"
 [[ $IN_CI == 1 ]] && HELM_TIMEOUT="${HELM_TIMEOUT_CI:-8m}"   # shared runners are slower
 
 describe_platform
+# Where the app images come from: built here (plain mode, or GitOps mode with
+# IMAGE_SOURCE=local), or the signed images CI published (GitOps mode default)
+if [[ "${GITOPS:-0}" == 1 ]]; then IMAGE_SOURCE="${IMAGE_SOURCE:-registry}"; else IMAGE_SOURCE=local; fi
+if [[ $IMAGE_SOURCE == registry && -z "$(bash scripts/deployed-images.sh)" ]]; then
+  echo "deploy/gitops/apps/images.yaml has no digests yet (CI writes them after a main build)."
+  echo "Run with IMAGE_SOURCE=local to use images built on this machine."; exit 1
+fi
 [[ -n "$NODE_ARCH" ]] || { echo "Docker is not running. Start Docker Desktop (or colima) first."; exit 1; }
 for tool in kind kubectl helm; do
   command -v "$tool" >/dev/null || { echo "missing: $tool  ->  ./deploy/kind/install-tools.sh"; exit 1; }
@@ -66,11 +76,17 @@ kubectl get nodes -L topology.kubernetes.io/zone
 #    DOCKER_DEFAULT_PLATFORM=linux/amd64 on an M-series Mac, which would build
 #    images the arm64 node can't run ("exec format error").
 #    A new tag per build makes Kubernetes roll out what you just built.
+#    Registry images (GitOps default) are pulled from ghcr.io by digest instead.
 TAG="$(git rev-parse --short HEAD 2>/dev/null || echo dev)"
 [[ -z "$(git status --porcelain 2>/dev/null)" ]] || TAG="$TAG-dirty-$(date +%s)"
-docker build --platform "linux/$NODE_ARCH" -t "token-api:$TAG" python-service
-docker build --platform "linux/$NODE_ARCH" -t "token-grpc:$TAG" golang-service
-kind load docker-image "token-api:$TAG" "token-grpc:$TAG" --name "$CLUSTER"
+if [[ $IMAGE_SOURCE == local ]]; then
+  docker build --platform "linux/$NODE_ARCH" -t "token-api:$TAG" python-service
+  docker build --platform "linux/$NODE_ARCH" -t "token-grpc:$TAG" golang-service
+  kind load docker-image "token-api:$TAG" "token-grpc:$TAG" --name "$CLUSTER"
+else
+  echo "images: the signed ones in deploy/gitops/apps/images.yaml"
+  bash scripts/deployed-images.sh
+fi
 
 # 4. Namespace with the "restricted" Pod Security Standard enforced:
 #    pods that run as root, keep capabilities or escalate privileges are rejected
@@ -99,7 +115,7 @@ echo "secrets and db seed applied"
 # GitOps mode: Argo CD installs metrics-server, the observability stack and
 # the app from the pushed branch; this script only provides images and secrets.
 if [[ "${GITOPS:-0}" == 1 ]]; then
-  TAG="$TAG" bash deploy/gitops/bootstrap.sh
+  IMAGE_SOURCE="$IMAGE_SOURCE" TAG="$TAG" bash deploy/gitops/bootstrap.sh
   kubectl -n "$NS" get pods -o wide
   echo
   echo "API: http://127.0.0.1:$API_PORT   Argo CD UI: ./deploy/observability/ui.sh"

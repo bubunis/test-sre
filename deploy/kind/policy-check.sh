@@ -42,6 +42,9 @@ cant_mint_from() {  # grpcurl ran and timed out (not: the pod was refused, which
   local out; out=$(mint_from "$@")
   ! grep -q '"token"' <<<"$out" && grep -qi 'deadline\|timeout\|timed out' <<<"$out"
 }
+refused() {  # a pod with an image that isn't ours and signed is refused at admission (Kyverno)
+  run_pod "$1" "$GRPCURL" '{}' args -version | grep -q 'token-service-image-sources'
+}
 # The real API pod can still mint over gRPC (proves the blocked tests aren't just broken)
 api_can_mint() {
   kubectl -n "$NS" exec deploy/token-service-api -- python -c '
@@ -64,7 +67,12 @@ trap 'for ns in default '"$NS"'; do kubectl -n $ns delete configmap token-proto 
 echo "Network policies"
 check "API pod can still mint (control)"       api_can_mint
 check "pod in 'default' can't mint (F1)"       cant_mint_from default '{}'
-check "other pod in token-service can't mint"  cant_mint_from "$NS" '{"app":"other"}'
+if kubectl get validatingpolicy token-service-image-sources >/dev/null 2>&1; then
+  # GitOps mode with registry images: Kyverno doesn't even let such a pod start
+  check "unsigned pod refused in token-service"  refused "$NS"
+else
+  check "other pod in token-service can't mint"  cant_mint_from "$NS" '{"app":"other"}'
+fi
 check "pod in 'default' can't reach Postgres"  blocked default "http://token-service-postgres.$NS:5432"
 check "pod in 'default' can't reach Redis"     blocked default "http://token-service-redis.$NS:6379"
 check "pod in 'default' can't reach Loki (F9)" blocked default "http://loki.observability:3100/ready"

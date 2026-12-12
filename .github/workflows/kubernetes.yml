@@ -6,6 +6,9 @@ on:
     branches: [ "main" ]
   pull_request:
     branches: [ "main" ]
+  # By hand, e.g. right after the first images are published: the promote
+  # commit doesn't start workflows, so image-policy can't test them before
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -41,9 +44,12 @@ jobs:
           helm template token-service deploy/helm/token-service > /dev/null
           bash deploy/observability/render.sh
 
+      # The pull request's own code: images built here and loaded into kind.
+      # (Signed registry images and Kyverno are tested in the image-policy job.)
       - name: Create cluster, build images, deploy everything through Argo CD (GitOps)
         env:
           GITOPS: "1"
+          IMAGE_SOURCE: local
           # Argo CD follows this exact commit, read with the job's own read-only token
           GITOPS_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
           GIT_TOKEN: ${{ github.token }}
@@ -70,3 +76,20 @@ jobs:
       - name: Delete cluster
         if: always()
         run: bash deploy/kind/down.sh || true
+
+  # Kyverno and the image policies on a separate small cluster: signed images
+  # by digest are admitted to token-service; tags, local images and images
+  # signed by anyone but main's CI are refused.
+  image-policy:
+    name: Image policy (Kyverno)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install kind, kubectl, helm (pinned, checksum-verified)
+        run: bash deploy/kind/install-tools.sh
+
+      - name: Admission tests
+        run: bash deploy/kind/image-policy-test.sh

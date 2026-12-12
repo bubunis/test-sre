@@ -31,9 +31,24 @@ grep -q "name: kps-prometheus$" "$OUT/kps.yaml" || { echo "expected Service 'kps
 # The GitOps apps pin the same chart versions (deploy/gitops/apps/values.yaml)
 source deploy/platform/versions.env
 apps=deploy/gitops/apps/values.yaml
-for v in "$LOKI_VERSION" "$TEMPO_VERSION" "$OTEL_COLLECTOR_VERSION" "$KPS_VERSION" "$METRICS_SERVER_VERSION"; do
+for v in "$LOKI_VERSION" "$TEMPO_VERSION" "$OTEL_COLLECTOR_VERSION" "$KPS_VERSION" "$METRICS_SERVER_VERSION" "$KYVERNO_VERSION"; do
   grep -q "version: $v }" "$apps" || { echo "version $v is not in $apps; keep the two in step"; exit 1; }
 done
-helm template apps deploy/gitops/apps --set repoURL=https://example.com/repo.git > "$OUT/gitops-apps.yaml"
-echo "ok  gitops apps ($(grep -c '^kind: Application$' "$OUT/gitops-apps.yaml") applications)"
+# Kyverno (GitOps mode with registry images)
+helm repo add kyverno "$KYVERNO_REPO" --force-update >/dev/null
+helm repo update kyverno >/dev/null
+render kyverno kyverno/kyverno "$KYVERNO_VERSION" deploy/platform/values/kyverno.yaml
+# Both image sources; registry only once CI has written digests to images.yaml
+render_apps() {  # name, then extra helm args
+  local name=$1; shift
+  helm template apps deploy/gitops/apps -f deploy/gitops/apps/images.yaml \
+    --set repoURL=https://example.com/repo.git "$@" > "$OUT/$name.yaml"
+  echo "ok  $name ($(grep -c '^kind: Application$' "$OUT/$name.yaml") applications)"
+}
+render_apps gitops-apps-local --set imageSource=local --set imageTag=test
+if [[ -n "$(bash scripts/deployed-images.sh)" ]]; then
+  render_apps gitops-apps-registry --set imageSource=registry
+else
+  echo "--  gitops apps, registry images: skipped, deploy/gitops/apps/images.yaml has no digests yet"
+fi
 echo "rendered to $OUT"

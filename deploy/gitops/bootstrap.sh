@@ -3,8 +3,13 @@
 # on Argo CD installs and keeps in sync everything under deploy/gitops/apps
 # (metrics-server, the observability stack, the token service).
 #
-# Run by deploy/kind/up.sh when GITOPS=1, after images are loaded and the app
-# secrets exist. Secrets never go through git: this script creates them.
+# Run by deploy/kind/up.sh when GITOPS=1, after the app secrets exist. Secrets
+# never go through git: this script creates them.
+#
+# Images (IMAGE_SOURCE):
+#   registry  (default) the signed images in deploy/gitops/apps/images.yaml,
+#             by digest; Argo CD also installs Kyverno, which refuses anything else
+#   local     images up.sh built and loaded into kind, by tag (TAG); no Kyverno
 #
 # Argo CD reads from GitHub, not from your disk, so push your branch first.
 # Private repo: export GIT_TOKEN=<fine-grained token, read-only "Contents"> first.
@@ -13,7 +18,16 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 source deploy/gitops/versions.env
 source deploy/kind/platform.sh
-TAG="${TAG:?TAG (the image tag loaded into kind) is required}"
+IMAGE_SOURCE="${IMAGE_SOURCE:-registry}"
+case "$IMAGE_SOURCE" in
+  local)    TAG="${TAG:?TAG (the image tag loaded into kind) is required}"; APPS=8 ;;
+  registry) TAG=unused; APPS=10   # + kyverno and image-policy
+            if [[ -z "$(bash scripts/deployed-images.sh)" ]]; then
+              echo "deploy/gitops/apps/images.yaml has no digests yet (CI writes them after a main build)."
+              echo "Use IMAGE_SOURCE=local to deploy images built on this machine."; exit 1
+            fi ;;
+  *) echo "IMAGE_SOURCE must be registry or local"; exit 1 ;;
+esac
 TIMEOUT=600; [[ $IN_CI == 1 ]] && TIMEOUT=900
 
 # 1. Which repo and revision Argo CD should follow
@@ -43,6 +57,11 @@ kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f - >/
 kubectl create namespace observability --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 kubectl label namespace observability --overwrite \
   pod-security.kubernetes.io/enforce=baseline pod-security.kubernetes.io/warn=restricted >/dev/null
+if [[ $IMAGE_SOURCE == registry ]]; then
+  kubectl create namespace kyverno --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  kubectl label namespace kyverno --overwrite \
+    pod-security.kubernetes.io/enforce=baseline pod-security.kubernetes.io/warn=restricted >/dev/null
+fi
 apply() { kubectl apply --server-side --force-conflicts -f - >/dev/null; }
 kubectl -n observability create secret generic grafana-admin \
   --from-literal=admin-user=admin \
@@ -65,7 +84,8 @@ helm upgrade --install argocd argo/argo-cd --version "$ARGOCD_VERSION" -n argocd
   -f deploy/gitops/argocd-values.yaml --wait --timeout 8m
 
 # 4. The root Application ("app of apps"). It's the only thing not in git:
-#    it says which repo, branch and image tag this cluster follows.
+#    it says which repo and branch this cluster follows, and where the images
+#    come from. images.yaml (the digests CI promoted) is read from git.
 cat <<YAML | kubectl apply -f - >/dev/null
 apiVersion: argoproj.io/v1alpha1
 kind: Application
@@ -80,9 +100,11 @@ spec:
     targetRevision: $REVISION
     path: deploy/gitops/apps
     helm:
+      valueFiles: [values.yaml, images.yaml]
       valuesObject:
         repoURL: $REPO_URL
         targetRevision: $REVISION
+        imageSource: $IMAGE_SOURCE
         imageTag: "$TAG"
   syncPolicy:
     automated: { prune: true, selfHeal: true }
@@ -96,7 +118,7 @@ while :; do
   total=$(grep -c . <<<"$states" || true)
   good=$(grep -c '=Synced/Healthy$' <<<"$states" || true)
   echo "  $good/$total applications Synced/Healthy"
-  (( total >= 8 && good == total )) && break
+  (( total >= APPS && good == total )) && break
   if (( SECONDS > end )); then
     echo "timed out; application states:"; echo "$states"
     kubectl -n argocd get applications -o wide || true
