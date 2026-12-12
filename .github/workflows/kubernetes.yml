@@ -64,6 +64,9 @@ jobs:
       - name: Policy checks (network policies, autoscaling, Argo CD sync and self-heal)
         run: bash deploy/kind/policy-check.sh
 
+      - name: Image-pull drill (image gone from the nodes, then recovered)
+        run: bash deploy/kind/image-pull-drill.sh
+
       - name: Diagnostics (on failure)
         if: failure()
         run: |

@@ -3,10 +3,14 @@ name: CI Pipeline
 on:
   push:
     branches: [ "main" ]
+    # A commit that only changes which digests are deployed (a rollback, or a
+    # manual promote) must not rebuild and promote main again over it
+    paths-ignore: [ "deploy/gitops/apps/images.yaml" ]
   pull_request:
     branches: [ "main" ]
 
-# The workflow only reads the repo; nothing it runs can push or change settings
+# Every job only reads the repo, except the two main-only jobs at the end
+# (publish-images, promote), which each ask for just the extra access they need
 permissions:
   contents: read
 
