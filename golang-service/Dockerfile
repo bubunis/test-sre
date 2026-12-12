@@ -1,7 +1,10 @@
 # ---- Stage 1: build a static binary ----
 # Go 1.24 is out of support and its standard library has known vulnerabilities
-# (govulncheck in CI). 1.26 = latest supported line; the tag gets its newest patch.
-FROM golang:1.26-alpine AS builder
+# (govulncheck in CI). 1.26 = latest supported line; Dependabot proposes its patch releases.
+# Runs on the build machine's CPU and cross-compiles for the target, so a
+# multi-arch build (amd64 + arm64 in CI) doesn't need an emulated Go compiler.
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS builder
+ARG TARGETOS TARGETARCH
 
 WORKDIR /src
 
@@ -12,7 +15,7 @@ RUN go mod download
 COPY . .
 
 # Static binary, no debug symbols, no local paths baked in
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/token-server .
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/token-server .
 
 # ---- Stage 2: minimal runtime ----
 # distroless/static: no shell, no package manager, just the binary and CA certs

@@ -4,3 +4,7 @@
 Dockerfile
 .dockerignore
 *.md
+# Never send credentials into a build, even by accident
+.env*
+*.pem
+*.key

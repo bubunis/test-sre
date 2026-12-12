@@ -34,9 +34,9 @@ services:
   # ---------- Observability (Grafana stack) ----------
 
   otel-collector:
-    # core build (it includes the transform processor used to mask emails).
-    # TODO: pin a version instead of latest (QA finding F10)
-    image: otel/opentelemetry-collector:latest
+    # Same distribution and version as on Kubernetes (the chart's appVersion):
+    # it has the transform processor used to mask emails
+    image: otel/opentelemetry-collector-k8s:0.163.2
     command: ["--config=/etc/otelcol/config.yaml"]
     volumes:
       - ./observability/otel-collector/config.yaml:/etc/otelcol/config.yaml:ro

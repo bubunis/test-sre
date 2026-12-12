@@ -25,9 +25,13 @@ ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
-# Dedicated non-root user with a fixed numeric id (Kubernetes runAsNonRoot can verify it)
+# Dedicated non-root user with a fixed numeric id (Kubernetes runAsNonRoot can verify it).
+# The app runs from /opt/venv and never installs anything, so the base image's
+# pip, setuptools and wheel go: less to patch, nothing for an attacker to use.
 RUN groupadd --system --gid 10001 app \
- && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
+ && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app \
+ && /usr/local/bin/python -m pip uninstall --yes --no-cache-dir setuptools wheel pip \
+ && rm -rf /usr/local/lib/python3*/ensurepip
 
 COPY --from=builder /opt/venv /opt/venv
 

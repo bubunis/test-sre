@@ -227,10 +227,8 @@ jobs:
     - name: Create secrets (needed to build)
       run: bash scripts/init-secrets.sh
 
-    - name: Image vulnerabilities (trivy, report only for now)
+    # Fails on HIGH/CRITICAL with a fix available; exceptions live in .trivyignore
+    - name: Image vulnerabilities (trivy)
       run: |
         docker compose build golang-service python-service
-        for img in $(docker compose config --images | grep -E 'golang-service|python-service'); do
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.57.1 \
-            image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 0 "$img"
-        done
+        bash scripts/scan-image.sh $(docker compose config --images | grep -E 'golang-service|python-service')

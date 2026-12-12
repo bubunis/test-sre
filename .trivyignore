@@ -1,0 +1,9 @@
+# Vulnerabilities we accept for now. Read by scripts/scan-image.sh (Trivy).
+#
+# One finding per line: the ID, an expiry date and an owner, then the reason.
+# After the expiry date Trivy reports the finding again and the build fails,
+# so every exception gets looked at again. A pre-commit hook checks the format.
+#
+#   CVE-2025-12345 exp:2027-01-31 owner:bubunis  # pip tooling only, not used at runtime
+#
+# Fix or upgrade first; add a line here only when that isn't possible yet.

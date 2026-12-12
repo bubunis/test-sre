@@ -39,3 +39,8 @@ repos:
         entry: gofmt -l -w
         language: system
         files: \.go$
+      - id: trivyignore-format
+        name: .trivyignore entries have an expiry and an owner
+        language: pygrep
+        entry: '^(?!#|\s*$|\S+\s+exp:\d{4}-\d{2}-\d{2}\s+owner:\S+)'
+        files: ^\.trivyignore$
