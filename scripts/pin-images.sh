@@ -26,7 +26,12 @@ refs=$(awk '
 ' "${FILES[@]}" | tr -d '"' | sed 's/@sha256:.*//' | grep ':' | sort -u)
 
 for ref in $refs; do
-  digest=$(docker buildx imagetools inspect "$ref" | awk '$1 == "Digest:" { print $2; exit }')
+  # Read docker's whole output first: piping it into an awk that stops at the
+  # first match can kill docker mid-write (SIGPIPE) and end the script silently
+  if ! out=$(docker buildx imagetools inspect "$ref" 2>&1); then
+    echo "docker could not look up $ref:"; echo "$out"; exit 1
+  fi
+  digest=$(awk '$1 == "Digest:" { print $2; exit }' <<< "$out")
   if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
     echo "could not read a digest for $ref"; exit 1
   fi

@@ -6,7 +6,7 @@
 
 services:
   postgres:
-    image: postgres:15-alpine
+    image: postgres:15-alpine@sha256:d8b7ec839863b06e7767043b78fe457abac4a467d515669f33db72fa6a232f0d
     environment:
       POSTGRES_USER: postgres
       POSTGRES_DB: tokendb
@@ -23,7 +23,7 @@ services:
     # no "ports:" - reachable only by other containers
 
   redis:
-    image: redis:7-alpine
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     # requirepass is set in the mounted config file, not on the command line
     command: ["redis-server", "/run/secrets/redis_conf"]
     secrets:
@@ -36,7 +36,7 @@ services:
   otel-collector:
     # Same distribution and version as on Kubernetes (the chart's appVersion):
     # it has the transform processor used to mask emails
-    image: otel/opentelemetry-collector-k8s:0.163.2
+    image: otel/opentelemetry-collector-k8s:0.163.2@sha256:cce4142919331aa26dd9e2900b0583dac12c44d2f87c270d3a2110912d4785a9
     command: ["--config=/etc/otelcol/config.yaml"]
     volumes:
       - ./observability/otel-collector/config.yaml:/etc/otelcol/config.yaml:ro
@@ -47,7 +47,7 @@ services:
 
   tempo-init:
     # one-off: give the Tempo data volume to Tempo's user (10001), then exit
-    image: grafana/tempo:2.6.1
+    image: grafana/tempo:2.6.1@sha256:ef4384fce6e8ad22b95b243d8fc165628cda655376fd50e7850536ad89d71d50
     user: root
     entrypoint: ["chown", "10001:10001", "/var/tempo"]
     volumes:
@@ -55,7 +55,7 @@ services:
     restart: "no"
 
   tempo:
-    image: grafana/tempo:2.6.1
+    image: grafana/tempo:2.6.1@sha256:ef4384fce6e8ad22b95b243d8fc165628cda655376fd50e7850536ad89d71d50
     command: ["-config.file=/etc/tempo/tempo.yaml"]
     volumes:
       - ./observability/tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
@@ -66,7 +66,7 @@ services:
     # no "ports:" - Grafana queries it on the internal network
 
   loki:
-    image: grafana/loki:3.3.2
+    image: grafana/loki:3.3.2@sha256:8af2de1abbdd7aa92b27c9bcc96f0f4140c9096b507c77921ffddf1c6ad6c48f
     command: ["-config.file=/etc/loki/loki.yaml"]
     volumes:
       - ./observability/loki/loki.yaml:/etc/loki/loki.yaml:ro
@@ -74,7 +74,7 @@ services:
     # no "ports:" - Grafana queries it on the internal network
 
   prometheus:
-    image: prom/prometheus:v3.0.1
+    image: prom/prometheus:v3.0.1@sha256:565ee86501224ebbb98fc10b332fa54440b100469924003359edf49cbce374bd
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
@@ -89,7 +89,7 @@ services:
       - python-service
 
   grafana:
-    image: grafana/grafana:11.4.0
+    image: grafana/grafana:11.4.0@sha256:d8ea37798ccc41061a62ab080f2676dda6bf7815558499f901bdb0f533a456fb
     environment:
       - GF_SECURITY_ADMIN_USER=admin
       - GF_SECURITY_ADMIN_PASSWORD__FILE=/run/secrets/grafana_admin_password

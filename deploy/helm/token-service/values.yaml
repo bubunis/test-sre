@@ -109,7 +109,7 @@ grpc:
     TOKEN_EVENT_WORK_MS: "0"
 
 postgres:
-  image: postgres:15-alpine
+  image: postgres:15-alpine@sha256:d8b7ec839863b06e7767043b78fe457abac4a467d515669f33db72fa6a232f0d
   uid: 70                 # "postgres" user in the alpine image
   database: tokendb
   user: postgres          # superuser: used only by Postgres itself for setup
@@ -121,7 +121,7 @@ postgres:
     limits:   { cpu: 500m, memory: 512Mi }
 
 redis:
-  image: redis:7-alpine
+  image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
   uid: 999                # "redis" user in the alpine image
   gid: 1000
   # Redis holds short-lived tokens and the event stream; emptyDir is fine for
