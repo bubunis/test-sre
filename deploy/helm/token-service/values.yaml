@@ -57,6 +57,7 @@ api:
   image:
     repository: token-api
     tag: dev
+    digest: ""            # sha256:...; when set it replaces the tag (GitOps mode sets it)
     pullPolicy: IfNotPresent
   replicas: 2             # used only when autoscaling is off
   autoscaling:
@@ -90,6 +91,7 @@ grpc:
   image:
     repository: token-grpc
     tag: dev
+    digest: ""            # sha256:...; when set it replaces the tag (GitOps mode sets it)
     pullPolicy: IfNotPresent
   replicas: 2             # used only when autoscaling is off; pods share the Redis queue
   autoscaling:

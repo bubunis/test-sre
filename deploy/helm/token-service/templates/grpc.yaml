@@ -33,7 +33,7 @@ spec:
         {{- include "ts.podSecurity" (dict "root" . "uid" $v.uid) | nindent 8 }}
       containers:
         - name: grpc
-          image: "{{ $v.image.repository }}:{{ $v.image.tag }}"
+          image: {{ include "ts.image" $v.image | quote }}
           imagePullPolicy: {{ $v.image.pullPolicy }}
           ports:
             - name: grpc

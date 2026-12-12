@@ -16,6 +16,19 @@ app.kubernetes.io/name: {{ .component }}
 app.kubernetes.io/instance: {{ .root.Release.Name }}
 {{- end -}}
 
+{{/* Image reference: repository@digest when a digest is set (what GitOps
+     deploys), else repository:tag (images built and loaded locally) */}}
+{{- define "ts.image" -}}
+{{- if .digest -}}
+{{- if not (regexMatch "^sha256:[a-f0-9]{64}$" .digest) -}}
+{{- fail (printf "image digest %q is not sha256:<64 hex characters>" .digest) -}}
+{{- end -}}
+{{- printf "%s@%s" .repository .digest -}}
+{{- else -}}
+{{- printf "%s:%s" .repository .tag -}}
+{{- end -}}
+{{- end -}}
+
 {{/* Pod-level security: non-root, fixed uid, default seccomp */}}
 {{- define "ts.podSecurity" -}}
 runAsNonRoot: true

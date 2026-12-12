@@ -232,3 +232,144 @@ jobs:
       run: |
         docker compose build golang-service python-service
         bash scripts/scan-image.sh $(docker compose config --images | grep -E 'golang-service|python-service')
+
+  # JOB 5 (main only): build each image once for amd64 and arm64, push it to
+  # GHCR, scan what was pushed, then sign it and attach an SBOM and build
+  # provenance. An image that fails the scan is never signed, and GitOps mode
+  # (Kyverno) runs only signed images.
+  publish-images:
+    name: Publish ${{ matrix.name }}
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [lint, build-images, test-health-metrics, test-e2e-token-flow, security-scans]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write           # push to ghcr.io
+      id-token: write           # keyless signing: the job's OIDC token gets a short-lived Sigstore certificate
+      attestations: write       # build provenance (actions/attest)
+    strategy:
+      matrix:
+        include:
+          - { name: token-api,  context: python-service }
+          - { name: token-grpc, context: golang-service }
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Image name
+      run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}/${{ matrix.name }}" >> "$GITHUB_ENV"
+
+    - name: Set up QEMU (arm64 build on an amd64 runner)
+      uses: docker/setup-qemu-action@v4
+
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@v4
+
+    - name: Log in to GHCR
+      uses: docker/login-action@v4
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+
+    # The tag is only a label for people; everything after this uses the digest
+    - name: Build and push
+      id: build
+      uses: docker/build-push-action@v7
+      with:
+        context: ${{ matrix.context }}
+        platforms: linux/amd64,linux/arm64
+        push: true
+        tags: ${{ env.IMAGE }}:sha-${{ github.sha }}
+        labels: |
+          org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          org.opencontainers.image.revision=${{ github.sha }}
+        provenance: false       # provenance and SBOM are attached below, signed
+        sbom: false
+
+    - name: Scan the pushed image (both platforms)
+      env:
+        PLATFORMS: linux/amd64 linux/arm64
+        TRIVY_USERNAME: ${{ github.actor }}
+        TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+      run: bash scripts/scan-image.sh "$IMAGE@${{ steps.build.outputs.digest }}"
+
+    - name: Install cosign
+      uses: sigstore/cosign-installer@v4
+
+    - name: Sign (keyless)
+      run: cosign sign --yes "$IMAGE@${{ steps.build.outputs.digest }}"
+
+    # SBOM of the amd64 image; the arm64 image has the same packages
+    - name: SBOM (SPDX, Syft)
+      uses: anchore/sbom-action@v0
+      with:
+        image: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
+        registry-username: ${{ github.actor }}
+        registry-password: ${{ secrets.GITHUB_TOKEN }}
+        format: spdx-json
+        output-file: sbom.spdx.json
+        artifact-name: ${{ matrix.name }}.spdx.json
+
+    - name: Attach the SBOM as a signed attestation
+      run: cosign attest --yes --type spdxjson --predicate sbom.spdx.json "$IMAGE@${{ steps.build.outputs.digest }}"
+
+    - name: Build provenance (SLSA)
+      uses: actions/attest@v4
+      with:
+        subject-name: ${{ env.IMAGE }}
+        subject-digest: ${{ steps.build.outputs.digest }}
+        push-to-registry: true
+        create-storage-record: false   # "linked artifacts" is an organization feature
+
+    - name: Save the digest for the promote job
+      run: |
+        mkdir -p digests
+        echo "${{ steps.build.outputs.digest }}" > "digests/${{ matrix.name }}"
+        echo "$IMAGE@${{ steps.build.outputs.digest }}" >> "$GITHUB_STEP_SUMMARY"
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: digest-${{ matrix.name }}
+        path: digests/${{ matrix.name }}
+        retention-days: 7
+
+  # JOB 6 (main only): record the new digests in git. Argo CD (GitOps mode)
+  # deploys what deploy/gitops/apps/images.yaml says, so this commit is the
+  # deployment, and git revert is the rollback.
+  promote:
+    name: Promote (commit the digests)
+    needs: publish-images
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write           # push one commit to main
+    steps:
+    - name: Checkout main
+      uses: actions/checkout@v4
+      with:
+        ref: main
+
+    - uses: actions/download-artifact@v4
+      with:
+        pattern: digest-*
+        path: digests
+        merge-multiple: true
+
+    - name: Commit deploy/gitops/apps/images.yaml
+      run: |
+        # Main moved on (a newer push with its own run, or a rollback):
+        # don't overwrite that with these older images
+        if [[ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
+          echo "main moved on from $GITHUB_SHA; not promoting these images"; exit 0
+        fi
+        before=$(bash scripts/deployed-images.sh)
+        bash scripts/deployed-images.sh set "ghcr.io/${GITHUB_REPOSITORY,,}" \
+          "$(cat digests/token-api)" "$(cat digests/token-grpc)"
+        if [[ "$(bash scripts/deployed-images.sh)" == "$before" ]]; then
+          echo "same digests as already deployed; nothing to commit"; exit 0
+        fi
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git add deploy/gitops/apps/images.yaml
+        git commit -m "Deploy images built from ${GITHUB_SHA::7}"
+        git push origin HEAD:main
