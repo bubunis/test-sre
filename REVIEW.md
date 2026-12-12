@@ -57,9 +57,10 @@ Generated files are marked in `.gitattributes`, so GitHub folds them in diffs.
 
 ## How it's checked
 
-On every push, CI runs the Go and Python unit tests, builds both images, runs
-an end-to-end flow on Docker Compose, and scans for secrets and known
-vulnerabilities. A second workflow builds a three-node kind cluster on amd64
+On every push, CI runs the lint checks (Ruff, gofmt, YAML and JSON: the same
+pre-commit hooks as on a laptop), the Go and Python unit tests, builds both
+images, runs an end-to-end flow on Docker Compose, and scans for secrets and
+known vulnerabilities. A second workflow builds a three-node kind cluster on amd64
 and arm64, deploys everything through Argo CD, and runs `smoke.sh`,
 `check.sh` and `policy-check.sh` against it.
 

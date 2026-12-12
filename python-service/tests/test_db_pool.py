@@ -2,6 +2,7 @@
 
 Run from python-service/:  uv run pytest -q tests/test_db_pool.py
 """
+
 import threading
 import time
 
@@ -62,7 +63,9 @@ class FakeConn:
 def pool(monkeypatch):
     FakeConn.opened = 0
     monkeypatch.setattr(psycopg2, "connect", FakeConn)
-    return db_pool.ConnectionPool("postgres://x@db/tokendb", "pw", minconn=1, maxconn=2, acquire_timeout=0.2)
+    return db_pool.ConnectionPool(
+        "postgres://x@db/tokendb", "pw", minconn=1, maxconn=2, acquire_timeout=0.2
+    )
 
 
 def metric(name, **labels):
@@ -72,7 +75,7 @@ def metric(name, **labels):
 def test_connections_are_reused(pool):
     for _ in range(5):
         assert pool.fetchone("q", "SELECT 1") == (1,)
-    assert FakeConn.opened == 1           # one connection, reused five times
+    assert FakeConn.opened == 1  # one connection, reused five times
     assert metric("db_pool_connections_in_use") == 0
     assert metric("db_pool_connections_idle") == 1
     assert metric("db_pool_connections_max") == 2
@@ -103,7 +106,7 @@ def test_waits_then_times_out_when_full(pool):
     for t in holders:
         t.join()
     assert metric("db_pool_timeouts_total") == before + 1
-    assert pool.ping()                    # usable again once connections are back
+    assert pool.ping()  # usable again once connections are back
 
 
 def test_broken_connection_is_not_reused(pool):
@@ -112,16 +115,16 @@ def test_broken_connection_is_not_reused(pool):
             conn.fail_with = psycopg2.OperationalError("server closed the connection")
             with conn.cursor() as cur:
                 cur.execute("SELECT 1")
-    assert conn.closed == 1               # thrown away, not returned to the pool
+    assert conn.closed == 1  # thrown away, not returned to the pool
     pool.ping()
-    assert FakeConn.opened == 2           # a fresh connection replaced it
+    assert FakeConn.opened == 2  # a fresh connection replaced it
 
 
 def test_pool_is_created_lazily(monkeypatch):
     FakeConn.opened = 0
     monkeypatch.setattr(psycopg2, "connect", FakeConn)
     p = db_pool.ConnectionPool("postgres://x@db/tokendb", "pw", minconn=1, maxconn=2)
-    assert FakeConn.opened == 0           # the API can start before the database is up
+    assert FakeConn.opened == 0  # the API can start before the database is up
     p.ping()
     assert FakeConn.opened == 1
 

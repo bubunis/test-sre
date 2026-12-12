@@ -2,6 +2,7 @@
 
 Run from python-service/:  uv run pytest -q tests/test_auth.py
 """
+
 import base64
 import hashlib
 import hmac
@@ -39,16 +40,29 @@ def keys(tmp_path):
 def verifier(keys):
     _, _, pub_file = keys
     settings = auth.JWTSettings(
-        issuer=ISS, audience=AUD, algorithms=("ES256",), required_scope="token:mint",
-        leeway_seconds=0, jwks_url=None, public_key_file=pub_file, ca_file=None,
+        issuer=ISS,
+        audience=AUD,
+        algorithms=("ES256",),
+        required_scope="token:mint",
+        leeway_seconds=0,
+        jwks_url=None,
+        public_key_file=pub_file,
+        ca_file=None,
     )
     return auth.JWTVerifier(settings)
 
 
 def _claims(**overrides):
     now = int(time.time())
-    c = {"iss": ISS, "aud": AUD, "sub": "svc-account-1", "azp": "login-service",
-         "scope": "token:mint profile", "iat": now, "exp": now + 300}
+    c = {
+        "iss": ISS,
+        "aud": AUD,
+        "sub": "svc-account-1",
+        "azp": "login-service",
+        "scope": "token:mint profile",
+        "iat": now,
+        "exp": now + 300,
+    }
     c.update(overrides)
     return {k: v for k, v in c.items() if v is not None}
 
@@ -63,6 +77,7 @@ def _b64(data: bytes) -> str:
 
 # --- accepted -----------------------------------------------------------------
 
+
 def test_valid_token_returns_caller(keys, verifier):
     caller = verifier.verify(_sign(keys[0]))
     assert caller.client_id == "login-service"
@@ -76,6 +91,7 @@ def test_client_id_claim_used_when_no_azp(keys, verifier):
 
 
 # --- rejected -----------------------------------------------------------------
+
 
 @pytest.mark.parametrize(
     "overrides, error",
@@ -127,6 +143,7 @@ def test_oversized_token_rejected(verifier):
 
 # --- configuration fails closed -----------------------------------------------
 
+
 @pytest.mark.parametrize(
     "env, message",
     [
@@ -134,13 +151,25 @@ def test_oversized_token_rejected(verifier):
         ({"JWT_ISSUER": ISS, "JWT_PUBLIC_KEY_FILE": "/k"}, "JWT_AUDIENCE"),
         ({"JWT_ISSUER": ISS, "JWT_AUDIENCE": AUD}, "exactly one"),
         ({"JWT_ISSUER": ISS, "JWT_AUDIENCE": AUD, "JWT_JWKS_URL": "http://idp/jwks"}, "https"),
-        ({"JWT_ISSUER": ISS, "JWT_AUDIENCE": AUD, "JWT_PUBLIC_KEY_FILE": "/k",
-          "JWT_ALGORITHMS": "HS256"}, "JWT_ALGORITHMS"),
+        (
+            {
+                "JWT_ISSUER": ISS,
+                "JWT_AUDIENCE": AUD,
+                "JWT_PUBLIC_KEY_FILE": "/k",
+                "JWT_ALGORITHMS": "HS256",
+            },
+            "JWT_ALGORITHMS",
+        ),
     ],
 )
 def test_invalid_config_refuses_to_start(monkeypatch, env, message):
-    for name in ("JWT_ISSUER", "JWT_AUDIENCE", "JWT_JWKS_URL",
-                 "JWT_PUBLIC_KEY_FILE", "JWT_ALGORITHMS"):
+    for name in (
+        "JWT_ISSUER",
+        "JWT_AUDIENCE",
+        "JWT_JWKS_URL",
+        "JWT_PUBLIC_KEY_FILE",
+        "JWT_ALGORITHMS",
+    ):
         monkeypatch.delenv(name, raising=False)
     for name, value in env.items():
         monkeypatch.setenv(name, value)
@@ -152,8 +181,14 @@ def test_clock_skew_leeway(keys):
     # Production default: 30 s leeway for clock differences between servers.
     key, _, pub_file = keys
     settings = auth.JWTSettings(
-        issuer=ISS, audience=AUD, algorithms=("ES256",), required_scope="token:mint",
-        leeway_seconds=30, jwks_url=None, public_key_file=pub_file, ca_file=None,
+        issuer=ISS,
+        audience=AUD,
+        algorithms=("ES256",),
+        required_scope="token:mint",
+        leeway_seconds=30,
+        jwks_url=None,
+        public_key_file=pub_file,
+        ca_file=None,
     )
     v = auth.JWTVerifier(settings)
     now = int(time.time())
@@ -168,14 +203,20 @@ def test_jwks_mode_builds_with_installed_pyjwt(tmp_path):
     # Production uses JWT_JWKS_URL. Building the verifier must work with the
     # installed PyJWT version (no network call happens at construction).
     settings = auth.JWTSettings(
-        issuer=ISS, audience=AUD, algorithms=("RS256",), required_scope="token:mint",
-        leeway_seconds=30, jwks_url="https://idp.internal/jwks", public_key_file=None,
+        issuer=ISS,
+        audience=AUD,
+        algorithms=("RS256",),
+        required_scope="token:mint",
+        leeway_seconds=30,
+        jwks_url="https://idp.internal/jwks",
+        public_key_file=None,
         ca_file=None,
     )
     assert auth.JWTVerifier(settings) is not None
 
 
 # --- HTTP behaviour through FastAPI -------------------------------------------
+
 
 def test_http_status_codes(keys, verifier):
     pytest.importorskip("httpx")

@@ -8,13 +8,14 @@ Email addresses are replaced by a stable pseudonym, "user-" plus the first 12 he
 characters of their SHA-256. The Go service uses the same rule, so one user's
 requests can be followed across both services without storing the address.
 """
+
 import hashlib
 import json
 import logging
 import re
 import sys
 import traceback
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from opentelemetry import trace
 
@@ -26,7 +27,11 @@ EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 MAX_REDACT_CHARS = 2048
 
 # Attributes every LogRecord has; anything else was passed with extra={...}
-_STANDARD = set(vars(logging.LogRecord("", 0, "", 0, "", None, None))) | {"message", "asctime", "taskName"}
+_STANDARD = set(vars(logging.LogRecord("", 0, "", 0, "", None, None))) | {
+    "message",
+    "asctime",
+    "taskName",
+}
 
 # uvicorn installs its own plain-text handlers; these are routed through ours instead
 _UVICORN_LOGGERS = ("uvicorn", "uvicorn.error", "uvicorn.access")
@@ -73,7 +78,7 @@ class JsonFormatter(logging.Formatter):
 
     def format(self, record: logging.LogRecord) -> str:
         out = {
-            "timestamp": datetime.fromtimestamp(record.created, tz=timezone.utc)
+            "timestamp": datetime.fromtimestamp(record.created, tz=UTC)
             .isoformat(timespec="milliseconds")
             .replace("+00:00", "Z"),
             "level": record.levelname,
@@ -88,13 +93,17 @@ class JsonFormatter(logging.Formatter):
         for key, value in vars(record).items():
             if key in _STANDARD or key in out:
                 continue
-            out[key] = value if isinstance(value, (str, int, float, bool)) or value is None else str(value)
+            out[key] = (
+                value if isinstance(value, (str, int, float, bool)) or value is None else str(value)
+            )
         if record.exc_info:
             out["exception"] = "".join(traceback.format_exception(*record.exc_info)).rstrip()
         return json.dumps(out, ensure_ascii=False)
 
 
-def configure(service: str, otel_handler: logging.Handler, level: int = logging.INFO, stream=None) -> None:
+def configure(
+    service: str, otel_handler: logging.Handler, level: int = logging.INFO, stream=None
+) -> None:
     """Send all logs (including uvicorn's) as JSON to stdout and to OpenTelemetry."""
     stdout = logging.StreamHandler(stream or sys.stdout)
     stdout.setFormatter(JsonFormatter(service))

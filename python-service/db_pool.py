@@ -16,24 +16,30 @@ Metrics (served on the API's /metrics):
   db_pool_timeouts_total      requests that gave up waiting
   db_query_duration_seconds   query time, by query name
 """
+
 import threading
 import time
 from contextlib import contextmanager
 
 import psycopg2
-from psycopg2 import pool as pg_pool
 from prometheus_client import Counter, Gauge, Histogram
+from psycopg2 import pool as pg_pool
 
 POOL_MAX = Gauge("db_pool_connections_max", "Maximum number of connections the pool may open")
 POOL_IN_USE = Gauge("db_pool_connections_in_use", "Connections currently checked out of the pool")
 POOL_IDLE = Gauge("db_pool_connections_idle", "Open connections waiting in the pool")
 POOL_WAIT = Histogram(
-    "db_pool_wait_seconds", "Time spent waiting for a free connection",
+    "db_pool_wait_seconds",
+    "Time spent waiting for a free connection",
     buckets=(0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5),
 )
-POOL_TIMEOUTS = Counter("db_pool_timeouts_total", "Requests that gave up waiting for a free connection")
+POOL_TIMEOUTS = Counter(
+    "db_pool_timeouts_total", "Requests that gave up waiting for a free connection"
+)
 QUERY_DURATION = Histogram(
-    "db_query_duration_seconds", "Database query duration", ["query"],
+    "db_query_duration_seconds",
+    "Database query duration",
+    ["query"],
     buckets=(0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5),
 )
 
@@ -43,13 +49,25 @@ class PoolTimeout(Exception):
 
 
 class ConnectionPool:
-    def __init__(self, dsn, password, minconn=2, maxconn=10, acquire_timeout=2.0,
-                 statement_timeout_ms=2000, connect_timeout=3):
+    def __init__(
+        self,
+        dsn,
+        password,
+        minconn=2,
+        maxconn=10,
+        acquire_timeout=2.0,
+        statement_timeout_ms=2000,
+        connect_timeout=3,
+    ):
         if not 0 <= minconn <= maxconn or maxconn < 1:
             raise ValueError("need 0 <= DB_POOL_MIN <= DB_POOL_MAX and DB_POOL_MAX >= 1")
         self.minconn, self.maxconn, self.acquire_timeout = minconn, maxconn, acquire_timeout
-        self._connect_args = dict(dsn=dsn, password=password, connect_timeout=connect_timeout,
-                                  options=f"-c statement_timeout={statement_timeout_ms}")
+        self._connect_args = dict(
+            dsn=dsn,
+            password=password,
+            connect_timeout=connect_timeout,
+            options=f"-c statement_timeout={statement_timeout_ms}",
+        )
         # psycopg2's pool fails at once when it's full; this semaphore makes callers wait instead
         self._slots = threading.BoundedSemaphore(maxconn)
         self._pool = None
@@ -66,7 +84,9 @@ class ConnectionPool:
         if self._pool is None:
             with self._lock:
                 if self._pool is None:
-                    self._pool = pg_pool.ThreadedConnectionPool(self.minconn, self.maxconn, **self._connect_args)
+                    self._pool = pg_pool.ThreadedConnectionPool(
+                        self.minconn, self.maxconn, **self._connect_args
+                    )
         return self._pool
 
     @contextmanager

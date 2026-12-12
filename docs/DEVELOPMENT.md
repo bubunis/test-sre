@@ -59,8 +59,23 @@ cd golang-service && go test ./... && cd ..
 cd python-service && uv run pytest -q tests && cd ..
 ```
 
+## Lint and format
+
+Python is linted and formatted with [Ruff](https://docs.astral.sh/ruff/) (settings in `ruff.toml`); Go with `gofmt`. [pre-commit](https://pre-commit.com/) runs both, plus YAML, JSON and secret checks, on every commit:
+
+```bash
+uv tool install pre-commit        # or: brew install pre-commit
+pre-commit install                # once per clone; hooks now run on git commit
+pre-commit run --all-files        # check everything by hand
+```
+
+Without pre-commit: `ruff check --fix . && ruff format .` from the repo root, and `gofmt -l -w golang-service`.
+
+## CI
+
 CI runs on every push and pull request to `main`:
 
+- **`ci.yml`, lint:** the same pre-commit hooks (gitleaks is skipped there, because the security job scans the full history).
 - **`ci.yml` (Docker Compose):** unit tests and image builds; `/health` and the Go `/metrics` respond; requests without a valid JWT get 401 or 403; a valid JWT gets alice's token with the right permissions, and the token is in Redis.
 - **`kubernetes.yml` (kind):** the same scripts as on a laptop (`up.sh`, `CHAOS=1 smoke.sh`, `check.sh`, `policy-check.sh`), deploying through Argo CD, on amd64, and also on arm64 when the repo is public.
 
@@ -69,6 +84,8 @@ CI runs on every push and pull request to `main`:
 ```text
 .
 ├── REVIEW.md                    # what to read first, and what to skip
+├── ruff.toml                    # Python lint and format settings
+├── .pre-commit-config.yaml      # checks that run on git commit
 ├── .gitattributes               # marks generated files, so GitHub folds them in diffs
 ├── docker-compose.yml           # services, secrets, published ports
 ├── deploy/                      # Kubernetes: kind scripts, Helm chart, observability, Argo CD (see deploy/README.md)

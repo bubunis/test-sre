@@ -1,26 +1,34 @@
 """Token Issuance Service - with observability"""
-import os, logging, grpc, psycopg2, uvicorn
+
+import logging
+import os
+
+import grpc
+import psycopg2
+import uvicorn
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, field_validator
 from opentelemetry import trace
 from opentelemetry._logs import set_logger_provider
-from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import BatchSpanProcessor
-from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
-from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
-from opentelemetry.sdk.resources import Resource
-from opentelemetry.propagate import set_global_textmap
-from opentelemetry.propagators.composite import CompositePropagator
-from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from opentelemetry.instrumentation.grpc import GrpcInstrumentorClient
 from opentelemetry.instrumentation.psycopg2 import Psycopg2Instrumentor
+from opentelemetry.propagate import set_global_textmap
+from opentelemetry.propagators.composite import CompositePropagator
+from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
+from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
+from opentelemetry.sdk.resources import Resource
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from prometheus_fastapi_instrumentator import Instrumentator
-import token_pb2, token_pb2_grpc
+from pydantic import BaseModel, Field, field_validator
+
 import log_setup
-from db_pool import ConnectionPool, PoolTimeout
+import token_pb2
+import token_pb2_grpc
 from auth import Caller, configure_auth, require_caller
+from db_pool import ConnectionPool, PoolTimeout
 from ratelimit import RateLimiter
 
 # Set W3C Trace Context propagator for cross-service trace correlation
@@ -34,14 +42,20 @@ trace_provider = TracerProvider(resource=resource)
 otlp_endpoint = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT")
 if otlp_endpoint:
     from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
-    trace_provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(endpoint=otlp_endpoint, insecure=True)))
+
+    trace_provider.add_span_processor(
+        BatchSpanProcessor(OTLPSpanExporter(endpoint=otlp_endpoint, insecure=True))
+    )
 trace.set_tracer_provider(trace_provider)
 
 # Initialize OpenTelemetry Logging
 log_provider = LoggerProvider(resource=resource)
 if otlp_endpoint:
     from opentelemetry.exporter.otlp.proto.grpc._log_exporter import OTLPLogExporter
-    log_provider.add_log_record_processor(BatchLogRecordProcessor(OTLPLogExporter(endpoint=otlp_endpoint, insecure=True)))
+
+    log_provider.add_log_record_processor(
+        BatchLogRecordProcessor(OTLPLogExporter(endpoint=otlp_endpoint, insecure=True))
+    )
 set_logger_provider(log_provider)
 
 # Logs go to stdout as JSON (with trace_id/span_id) and to OpenTelemetry (-> Loki).
@@ -59,6 +73,7 @@ GrpcInstrumentorClient().instrument()
 # Instrument psycopg2 for automatic SQL tracing
 Psycopg2Instrumentor().instrument()
 
+
 class TokenRequest(BaseModel):
     # 254 = the longest valid address (RFC 5321). The limit also keeps a huge
     # body from reaching the logs and the database.
@@ -67,12 +82,14 @@ class TokenRequest(BaseModel):
     @field_validator("user_email")
     @classmethod
     def normalise(cls, v: str) -> str:
-        v = v.strip().lower()   # Alice@Example.com and alice@example.com are one user
+        v = v.strip().lower()  # Alice@Example.com and alice@example.com are one user
         if "@" not in v:
             raise ValueError("not an email address")
         return v
 
+
 app = FastAPI()
+
 
 # Added before the tracing middleware, so it runs inside the request's span
 @app.middleware("http")
@@ -83,6 +100,7 @@ async def add_trace_id(request, call_next):
     if ctx.is_valid:
         response.headers["X-Trace-Id"] = format(ctx.trace_id, "032x")
     return response
+
 
 # Instrument FastAPI for automatic tracing
 FastAPIInstrumentor.instrument_app(app)
@@ -103,7 +121,8 @@ DB_PASSWORD = _read_secret("DB_PASSWORD_FILE")
 
 # One shared connection pool instead of a new connection per request (metrics: db_pool_*)
 db = ConnectionPool(
-    DB_URL, DB_PASSWORD,
+    DB_URL,
+    DB_PASSWORD,
     minconn=int(os.getenv("DB_POOL_MIN", "2")),
     maxconn=int(os.getenv("DB_POOL_MAX", "10")),
     acquire_timeout=float(os.getenv("DB_POOL_TIMEOUT_SECONDS", "2")),
@@ -133,6 +152,7 @@ limiter = RateLimiter(
     burst=int(os.getenv("RATE_LIMIT_BURST", "60")),
 )
 
+
 @app.get("/health")
 def health():
     return {"status": "healthy"}
@@ -159,12 +179,16 @@ def readyz():
     except grpc.FutureTimeoutError:
         checks["token_service"] = "failed: unreachable"
     ready = all(v == "ok" for v in checks.values())
-    return JSONResponse(status_code=200 if ready else 503,
-                        content={"status": "ready" if ready else "not ready", "checks": checks})
+    return JSONResponse(
+        status_code=200 if ready else 503,
+        content={"status": "ready" if ready else "not ready", "checks": checks},
+    )
+
 
 @app.get("/faq")
 def faq():
     return {"message": "This is a token issuance service. Use POST /token to request a token."}
+
 
 @app.post("/token")
 def request_token(req: TokenRequest, caller: Caller = Depends(require_caller)):
@@ -173,34 +197,49 @@ def request_token(req: TokenRequest, caller: Caller = Depends(require_caller)):
     retry_after = limiter.check(caller.client_id)
     if retry_after:
         logger.warning("rate limit exceeded", extra={"client_id": caller.client_id})
-        raise HTTPException(status_code=429, detail="Too many requests",
-                            headers={"Retry-After": str(retry_after)})
+        raise HTTPException(
+            status_code=429, detail="Too many requests", headers={"Retry-After": str(retry_after)}
+        )
     logger.info(f"Token request for {req.user_email}", extra={"client_id": caller.client_id})
 
     try:
-        row = db.fetchone("user_permissions", """
+        row = db.fetchone(
+            "user_permissions",
+            """
             SELECT ARRAY_AGG(DISTINCT gp.permission)
             FROM users u JOIN memberships m ON u.id = m.user_id
             JOIN group_permissions gp ON m.group_id = gp.group_id
             WHERE u.email = %s
-        """, (req.user_email,))
+        """,
+            (req.user_email,),
+        )
     except PoolTimeout:
         logger.warning("database pool exhausted", extra={"client_id": caller.client_id})
-        raise HTTPException(status_code=503, detail="Service busy, try again")
-    except psycopg2.Error as exc:   # Postgres down, connection lost, statement timeout
-        logger.error("database unavailable", extra={"error": type(exc).__name__, "client_id": caller.client_id})
-        raise HTTPException(status_code=503, detail="Database unavailable")
+        raise HTTPException(status_code=503, detail="Service busy, try again") from None
+    except psycopg2.Error as exc:  # Postgres down, connection lost, statement timeout
+        logger.error(
+            "database unavailable",
+            extra={"error": type(exc).__name__, "client_id": caller.client_id},
+        )
+        raise HTTPException(status_code=503, detail="Database unavailable") from None
 
     if not row or not row[0]:
         logger.info(f"User not found: {req.user_email}")
         raise HTTPException(status_code=404, detail="User not found")
 
     try:
-        resp = token_stub.MintToken(token_pb2.MintTokenRequest(
-            user_email=req.user_email, permissions=row[0], ttl_seconds=3600), timeout=GRPC_TIMEOUT)
+        resp = token_stub.MintToken(
+            token_pb2.MintTokenRequest(
+                user_email=req.user_email, permissions=row[0], ttl_seconds=3600
+            ),
+            timeout=GRPC_TIMEOUT,
+        )
     except grpc.RpcError as exc:
-        logger.error("token service call failed", extra={"grpc_code": exc.code().name, "client_id": caller.client_id})
-        raise HTTPException(status_code=503, detail="Token service unavailable")
+        logger.error(
+            "token service call failed",
+            extra={"grpc_code": exc.code().name, "client_id": caller.client_id},
+        )
+        raise HTTPException(status_code=503, detail="Token service unavailable") from None
 
     logger.info(f"Token issued for {req.user_email}")
     return {"token": resp.token, "permissions": row[0]}

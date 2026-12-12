@@ -15,6 +15,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Lint: the same pre-commit hooks developers run locally (ruff, gofmt, YAML/JSON checks).
+  # gitleaks is skipped here because the security-scans job scans the full history.
+  lint:
+    name: Lint (pre-commit)
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up Go (for gofmt)
+      uses: actions/setup-go@v5
+      with:
+        go-version-file: golang-service/go.mod
+
+    - name: Set up uv
+      uses: astral-sh/setup-uv@v5
+
+    - name: Run pre-commit on all files
+      env:
+        SKIP: gitleaks
+      run: uvx pre-commit@4.7.0 run --all-files --show-diff-on-failure
+
   # JOB 1: Build Validation (Fail Fast)
   build-images:
     name: Build & Validate
@@ -130,31 +152,31 @@ jobs:
           -H "Authorization: Bearer $JWT" \
           -H "Content-Type: application/json" \
           -d '{"user_email": "alice@example.com"}')
-          
+
         # don't print the response: it contains a live token
         echo "API answered with $(echo "$RESPONSE" | jq -r '.permissions | length') permissions"
-        
+
         TOKEN=$(echo $RESPONSE | jq -r .token)
         PERMISSIONS=$(echo $RESPONSE | jq -r '.permissions | join(",")')
-        
+
         if [ "$TOKEN" == "null" ] || [ -z "$TOKEN" ]; then
           echo "ERROR: Failed to generate token!"
           exit 1
         fi
-        
+
         if [[ "$PERMISSIONS" != *"read:data"* ]]; then
           echo "ERROR: Database join failed. Missing permissions!"
           exit 1
         fi
-        
+
         echo "TOKEN=$TOKEN" >> $GITHUB_ENV
 
     - name: Integration Test - Verify Redis Storage
       run: |
         echo "Checking that the Go service stored the token in Redis..."
-        
+
         REDIS_VAL=$(docker compose exec -T -e REDISCLI_AUTH="$(cat secrets/redis_password.txt)" redis redis-cli GET "token:${{ env.TOKEN }}")
-        
+
         if [[ "$REDIS_VAL" != *"alice@example.com"* ]]; then
           echo "ERROR: Token payload not found in Redis!"
           exit 1
