@@ -25,10 +25,16 @@ ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
+# Debian security updates first: the base image is pinned by digest, so its
+# OS packages only move when someone re-pins. Upgrading here gives every build
+# the fixes Debian has published since (glibc, OpenSSL, zstd, ...).
 # Dedicated non-root user with a fixed numeric id (Kubernetes runAsNonRoot can verify it).
 # The app runs from /opt/venv and never installs anything, so the base image's
 # pip, setuptools and wheel go: less to patch, nothing for an attacker to use.
-RUN groupadd --system --gid 10001 app \
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get upgrade --yes --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/* \
+ && groupadd --system --gid 10001 app \
  && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app \
  && /usr/local/bin/python -m pip uninstall --yes --no-cache-dir setuptools wheel pip \
  && rm -rf /usr/local/lib/python3*/ensurepip
