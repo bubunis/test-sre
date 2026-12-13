@@ -51,9 +51,11 @@ pod() {  # pod IMAGE -> a Pod manifest
   printf 'apiVersion: v1\nkind: Pod\nmetadata: { name: policy-test }\nspec:\n  containers: [{ name: app, image: "%s" }]\n' "$1"
 }
 passed=0 failed=0
-expect() {  # expect admitted|refused NAMESPACE DESCRIPTION, manifest on stdin
-  local want=$1 ns=$2 what=$3 out got
-  if out=$(k -n "$ns" apply --dry-run=server -f - 2>&1); then got=admitted; else got=refused; fi
+# The manifest is an argument, not piped in: the right side of a pipe runs in
+# a subshell, so the counters below would never reach the final check
+expect() {  # expect admitted|refused NAMESPACE DESCRIPTION MANIFEST
+  local want=$1 ns=$2 what=$3 manifest=$4 out got
+  if out=$(k -n "$ns" apply --dry-run=server -f - <<<"$manifest" 2>&1); then got=admitted; else got=refused; fi
   # a refusal must come from one of our policies, not from a typo in the manifest
   if [[ $got == "$want" ]] && { [[ $want == admitted ]] || grep -Eq 'token-service-(signed-images|image-sources)' <<<"$out"; }; then
     echo "  ok    $what: $got"; passed=$((passed + 1))
@@ -70,21 +72,21 @@ for i in {1..20}; do
 done
 
 echo "Image policy"
-pod ghcr.io/bubunis/test-sre/token-api:latest | expect refused "$NS" "our image by tag"
-pod token-api:dev                              | expect refused "$NS" "locally built image"
-pod postgres:15-alpine                         | expect refused "$NS" "Postgres by tag"
-k create deployment policy-test --image=ghcr.io/bubunis/test-sre/token-grpc:latest \
-  --dry-run=client -o yaml                     | expect refused "$NS" "Deployment with a tag"
+expect refused "$NS" "our image by tag"      "$(pod ghcr.io/bubunis/test-sre/token-api:latest)"
+expect refused "$NS" "locally built image"   "$(pod token-api:dev)"
+expect refused "$NS" "Postgres by tag"       "$(pod postgres:15-alpine)"
+expect refused "$NS" "Deployment with a tag" \
+  "$(k create deployment policy-test --image=ghcr.io/bubunis/test-sre/token-grpc:latest --dry-run=client -o yaml)"
 
 images=$(bash scripts/deployed-images.sh)
 if [[ -z "$images" ]]; then
   echo "  skip  signed images: deploy/gitops/apps/images.yaml has no digests yet (first main build)"
 else
   api=$(grep '/token-api@' <<<"$images"); grpc=$(grep '/token-grpc@' <<<"$images")
-  helm template token-service deploy/helm/token-service -n "$NS" \
+  chart=$(helm template token-service deploy/helm/token-service -n "$NS" \
     --set api.image.repository="${api%@*}" --set api.image.digest="${api#*@}" \
-    --set grpc.image.repository="${grpc%@*}" --set grpc.image.digest="${grpc#*@}" \
-    | expect admitted "$NS" "the chart with the signed digests"
+    --set grpc.image.repository="${grpc%@*}" --set grpc.image.digest="${grpc#*@}")
+  expect admitted "$NS" "the chart with the signed digests" "$chart"
 
   # Same policy, but expecting a signature from another branch: our image must fail
   k create namespace wrong-signer --dry-run=client -o yaml | k apply -f - >/dev/null
@@ -93,7 +95,7 @@ else
       -e 's#@refs/heads/main$#@refs/heads/not-main#' \
       deploy/gitops/image-policy/signed-images.yaml | k apply -f - >/dev/null
   wait_loaded imagevalidatingpolicy/token-service-signed-images-wrong-signer
-  pod "$api" | expect refused wrong-signer "our image, signed by someone else"
+  expect refused wrong-signer "our image, signed by someone else" "$(pod "$api")"
 fi
 
 echo "$passed passed, $failed failed"
