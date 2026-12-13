@@ -112,10 +112,11 @@ TRACE_ID=$(curl -s -D - -o /dev/null -X POST "$API/token" -H "Authorization: Bea
 check "API returns X-Trace-Id"             test -n "$TRACE_ID"
 echo "  trace id: $TRACE_ID"
 TRACE=""
-trace_complete() {  # all four parts appear in the trace (spans arrive in batches)
+trace_complete() {  # all five parts appear in the trace (spans arrive in batches)
   TRACE=$(curl -s "$TEMPO/api/traces/$TRACE_ID")
   grep -q 'python-token-service' <<<"$TRACE" && grep -q 'go-token-service' <<<"$TRACE" \
-    && grep -qi 'postgresql' <<<"$TRACE" && grep -qi 'redis' <<<"$TRACE"
+    && grep -qi 'postgresql' <<<"$TRACE" && grep -qi 'redis' <<<"$TRACE" \
+    && grep -q 'process token event' <<<"$TRACE"   # the audit worker: async, its span comes last
 }
 check "trace found in Tempo"               retry 60 bash -c "curl -sf '$TEMPO/api/traces/$TRACE_ID' >/dev/null"
 retry 60 trace_complete
