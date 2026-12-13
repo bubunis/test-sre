@@ -43,6 +43,8 @@ trap 'cleanup; exit 130' INT TERM
 say()    { printf '\n[%s] %s\n' "$(date +%H:%M:%S)" "$*"; }
 now_ms() { echo $(( $(date +%s) * 1000 )); }
 pick()   { shift $(( RANDOM % $# )); echo "$1"; }
+# a client and a user it is granted (database/init.sql, client_grants)
+allowed() { pick "login alice@example.com" "login bob@example.com" "admin bob@example.com" "research alice@example.com"; }
 
 need_api() {
   curl -sf --max-time 5 "$API/health" >/dev/null || {
@@ -88,11 +90,11 @@ gen_lines() {  # gen_lines <mix> <count>
   while [ "$i" -lt "$2" ]; do
     r=$(( RANDOM % 100 ))
     case "$1" in
-      valid)     echo "$(pick login admin research) $(pick alice@example.com bob@example.com)" ;;
+      valid)     allowed ;;
       unknown)   echo "$(pick login admin research) nobody$RANDOM@example.com" ;;
       attack)    echo "$(pick none garbage expired badscope) $(pick alice@example.com bob@example.com)" ;;
       realistic)
-        if   [ "$r" -lt 85 ]; then echo "$(pick login admin research) $(pick alice@example.com bob@example.com)"
+        if   [ "$r" -lt 85 ]; then allowed
         elif [ "$r" -lt 95 ]; then echo "$(pick login admin research) user$RANDOM@example.com"
         else                       echo "$(pick none garbage expired badscope) alice@example.com"; fi ;;
     esac
@@ -162,7 +164,7 @@ ttl_abuse() {
     for ttl in 99999 -1 30 0; do
       if docker run --rm --network "$net" -v "$PWD/protos:/protos:ro" fullstorydev/grpcurl:v1.9.1 \
            -plaintext -max-time 5 -import-path /protos -proto token.proto \
-           -d "{\"user_email\":\"ttl-test@example.com\",\"ttl_seconds\":$ttl}" \
+           -d "{\"user_email\":\"ttl-test@example.com\",\"client_id\":\"ttl-test\",\"permissions\":[\"read:data\"],\"ttl_seconds\":$ttl}" \
            golang-service:50051 token.TokenService/MintToken >/dev/null 2>&1; then
         echo "accepted_ttl=$ttl" >> "$RESULTS"
       else

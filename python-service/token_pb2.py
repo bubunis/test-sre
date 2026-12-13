@@ -24,7 +24,7 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x0btoken.proto\x12\x05token\"P\n\x10MintTokenRequest\x12\x12\n\nuser_email\x18\x01 \x01(\t\x12\x13\n\x0bpermissions\x18\x02 \x03(\t\x12\x13\n\x0bttl_seconds\x18\x03 \x01(\x05\"\"\n\x11MintTokenResponse\x12\r\n\x05token\x18\x01 \x01(\t\"%\n\x14ValidateTokenRequest\x12\r\n\x05token\x18\x01 \x01(\t\":\n\x15ValidateTokenResponse\x12\r\n\x05valid\x18\x01 \x01(\x08\x12\x12\n\nuser_email\x18\x02 \x01(\t2\x9a\x01\n\x0cTokenService\x12>\n\tMintToken\x12\x17.token.MintTokenRequest\x1a\x18.token.MintTokenResponse\x12J\n\rValidateToken\x12\x1b.token.ValidateTokenRequest\x1a\x1c.token.ValidateTokenResponseB\x15Z\x13token-service/protob\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x0btoken.proto\x12\x05token\"c\n\x10MintTokenRequest\x12\x12\n\nuser_email\x18\x01 \x01(\t\x12\x13\n\x0bpermissions\x18\x02 \x03(\t\x12\x13\n\x0bttl_seconds\x18\x03 \x01(\x05\x12\x11\n\tclient_id\x18\x04 \x01(\t\">\n\x11MintTokenResponse\x12\r\n\x05token\x18\x01 \x01(\t\x12\x1a\n\x12expires_in_seconds\x18\x02 \x01(\x05\"%\n\x14ValidateTokenRequest\x12\r\n\x05token\x18\x01 \x01(\t\"b\n\x15ValidateTokenResponse\x12\r\n\x05valid\x18\x01 \x01(\x08\x12\x12\n\nuser_email\x18\x02 \x01(\t\x12\x13\n\x0bpermissions\x18\x03 \x03(\t\x12\x11\n\tclient_id\x18\x04 \x01(\t2\x9a\x01\n\x0cTokenService\x12>\n\tMintToken\x12\x17.token.MintTokenRequest\x1a\x18.token.MintTokenResponse\x12J\n\rValidateToken\x12\x1b.token.ValidateTokenRequest\x1a\x1c.token.ValidateTokenResponseB\x15Z\x13token-service/protob\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -33,13 +33,13 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['DESCRIPTOR']._loaded_options = None
   _globals['DESCRIPTOR']._serialized_options = b'Z\023token-service/proto'
   _globals['_MINTTOKENREQUEST']._serialized_start=22
-  _globals['_MINTTOKENREQUEST']._serialized_end=102
-  _globals['_MINTTOKENRESPONSE']._serialized_start=104
-  _globals['_MINTTOKENRESPONSE']._serialized_end=138
-  _globals['_VALIDATETOKENREQUEST']._serialized_start=140
-  _globals['_VALIDATETOKENREQUEST']._serialized_end=177
-  _globals['_VALIDATETOKENRESPONSE']._serialized_start=179
-  _globals['_VALIDATETOKENRESPONSE']._serialized_end=237
-  _globals['_TOKENSERVICE']._serialized_start=240
-  _globals['_TOKENSERVICE']._serialized_end=394
+  _globals['_MINTTOKENREQUEST']._serialized_end=121
+  _globals['_MINTTOKENRESPONSE']._serialized_start=123
+  _globals['_MINTTOKENRESPONSE']._serialized_end=185
+  _globals['_VALIDATETOKENREQUEST']._serialized_start=187
+  _globals['_VALIDATETOKENREQUEST']._serialized_end=224
+  _globals['_VALIDATETOKENRESPONSE']._serialized_start=226
+  _globals['_VALIDATETOKENRESPONSE']._serialized_end=324
+  _globals['_TOKENSERVICE']._serialized_start=327
+  _globals['_TOKENSERVICE']._serialized_end=481
 # @@protoc_insertion_point(module_scope)

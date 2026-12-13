@@ -18,8 +18,8 @@ both services ──OTLP──► OTel collector ──► Tempo (traces), Loki 
 Prometheus scrapes both services ──► Grafana shows all three
 ```
 
-- **Python API** (FastAPI): checks the JWT, rate-limits each caller, looks up permissions, calls the Go service.
-- **Go token service**: creates a random 256-bit token and stores it in Redis. The server sets the lifetime: 15 minutes by default, at most an hour.
+- **Python API** (FastAPI): checks the JWT, rate-limits each caller, checks that the caller is granted the user (`client_grants`), looks up permissions, calls the Go service.
+- **Go token service**: creates a random 256-bit token and stores a record of it in Redis (user, permissions, calling client) under a SHA-256 of the token. The server sets the lifetime: 15 minutes by default, at most an hour.
 - On **Kubernetes**, the app runs in `token-service` (API and Go service with HPAs, Postgres and Redis as StatefulSets) spread over two "zones", and the Grafana stack runs in `observability`.
 
 ## Quick start: Docker Compose
@@ -34,7 +34,7 @@ JWT=$(bash scripts/dev-token.sh)
 curl -s -X POST http://localhost:8000/token \
   -H "Authorization: Bearer $JWT" -H "Content-Type: application/json" \
   -d '{"user_email": "alice@example.com"}'
-# → {"token": "...", "permissions": ["read:data", "write:data"]}
+# → {"token": "...", "permissions": ["read:data", "write:data"], "expires_in": 900}
 ```
 
 ## Quick start: Kubernetes (kind)

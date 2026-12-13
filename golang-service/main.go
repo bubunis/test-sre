@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"token-service/internal/tokenpolicy"
+	"token-service/internal/tokenrecord"
 	pb "token-service/proto"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -129,14 +130,25 @@ func (s *server) MintToken(ctx context.Context, req *pb.MintTokenRequest) (*pb.M
 	start := time.Now()
 	logger.InfoContext(ctx, "minting token", "user", req.UserEmail)
 
-	// Server decides the lifetime: 0 means the default, out-of-range is refused,
-	// and a token can never be stored without an expiry.
 	if err := tokenpolicy.ValidateEmail(req.UserEmail); err != nil {
 		tokensTotal.WithLabelValues("rejected").Inc()
 		logger.WarnContext(ctx, "invalid user_email", "error", err.Error())
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
+	// Every token records which service asked for it and what it may do
+	if err := tokenpolicy.ValidateClientID(req.ClientId); err != nil {
+		tokensTotal.WithLabelValues("rejected").Inc()
+		logger.WarnContext(ctx, "invalid client_id", "error", err.Error())
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+	if err := tokenpolicy.ValidatePermissions(req.Permissions); err != nil {
+		tokensTotal.WithLabelValues("rejected").Inc()
+		logger.WarnContext(ctx, "invalid permissions", "error", err.Error())
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
 
+	// Server decides the lifetime: 0 means the default, out-of-range is refused,
+	// and a token can never be stored without an expiry.
 	ttl, err := tokenpolicy.TTL(req.TtlSeconds)
 	if err != nil {
 		tokensTotal.WithLabelValues("rejected").Inc()
@@ -152,7 +164,19 @@ func (s *server) MintToken(ctx context.Context, req *pb.MintTokenRequest) (*pb.M
 	}
 	token := hex.EncodeToString(bytes)
 
-	if err := s.rdb.Set(ctx, "token:"+token, req.UserEmail, ttl).Err(); err != nil {
+	// Stored under a hash of the token, never the token itself (see internal/tokenrecord)
+	record, err := tokenrecord.Record{
+		Email:       req.UserEmail,
+		Permissions: req.Permissions,
+		ClientID:    req.ClientId,
+		IssuedAt:    time.Now().Unix(),
+	}.Marshal()
+	if err != nil {
+		tokensTotal.WithLabelValues("error").Inc()
+		logger.ErrorContext(ctx, "could not encode token record", "error", err.Error())
+		return nil, status.Error(codes.Internal, "could not store token")
+	}
+	if err := s.rdb.Set(ctx, tokenrecord.Key(token), record, ttl).Err(); err != nil {
 		tokensTotal.WithLabelValues("error").Inc()
 		logger.ErrorContext(ctx, "redis error", "error", err.Error())
 		return nil, status.Error(codes.Unavailable, "token store unavailable")
@@ -160,19 +184,37 @@ func (s *server) MintToken(ctx context.Context, req *pb.MintTokenRequest) (*pb.M
 
 	tokensTotal.WithLabelValues("success").Inc()
 	mintLatency.Observe(time.Since(start).Seconds())
-	logger.InfoContext(ctx, "token minted", "user", req.UserEmail)
+	logger.InfoContext(ctx, "token minted", "user", req.UserEmail, "client_id", req.ClientId)
 
 	// Audit event on the Redis Stream queue (see queue.go); never stores the raw email
-	enqueueTokenEvent(ctx, s.rdb, userRef(req.UserEmail), ttl)
-	return &pb.MintTokenResponse{Token: token}, nil
+	enqueueTokenEvent(ctx, s.rdb, userRef(req.UserEmail), req.ClientId, ttl)
+	return &pb.MintTokenResponse{Token: token, ExpiresInSeconds: int32(ttl.Seconds())}, nil
 }
 
 func (s *server) ValidateToken(ctx context.Context, req *pb.ValidateTokenRequest) (*pb.ValidateTokenResponse, error) {
-	email, err := s.rdb.Get(ctx, "token:"+req.Token).Result()
-	if err != nil {
+	if !tokenrecord.WellFormed(req.Token) {
 		return &pb.ValidateTokenResponse{Valid: false}, nil
 	}
-	return &pb.ValidateTokenResponse{Valid: true, UserEmail: email}, nil
+	value, err := s.rdb.Get(ctx, tokenrecord.Key(req.Token)).Result()
+	if errors.Is(err, redis.Nil) {
+		return &pb.ValidateTokenResponse{Valid: false}, nil // unknown or expired
+	}
+	if err != nil {
+		// Redis is down: say so, rather than telling the caller a good token is invalid
+		logger.ErrorContext(ctx, "redis error", "error", err.Error())
+		return nil, status.Error(codes.Unavailable, "token store unavailable")
+	}
+	rec, err := tokenrecord.Parse(value)
+	if err != nil {
+		logger.ErrorContext(ctx, "unreadable token record", "error", err.Error())
+		return &pb.ValidateTokenResponse{Valid: false}, nil
+	}
+	return &pb.ValidateTokenResponse{
+		Valid:       true,
+		UserEmail:   rec.Email,
+		Permissions: rec.Permissions,
+		ClientId:    rec.ClientID,
+	}, nil
 }
 
 func main() {
@@ -219,6 +261,7 @@ func main() {
 	// Token-event queue: background worker plus queue-size metrics (see queue.go)
 	consumer, _ := os.Hostname()
 	go runTokenEventWorker(ctx, rdb, consumer)
+	go reclaimStuckTokenEvents(ctx, rdb, consumer)
 	go pollTokenEventQueue(ctx, rdb)
 
 	// Metrics endpoint

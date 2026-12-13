@@ -60,9 +60,31 @@ RESP=$(curl -s -X POST "$API/token" -H "Authorization: Bearer $JWT" \
 TOKEN=$(echo "$RESP" | sed -n 's/.*"token": *"\([^"]*\)".*/\1/p')
 check "alice gets a token"             test -n "$TOKEN"
 check "alice has read:data"            grep -q 'read:data' <<<"$RESP"
-REDIS_VAL=$(k exec sts/token-service-redis -- sh -c \
-  "REDISCLI_AUTH=\"\$(cat /etc/secrets/redis/password)\" redis-cli GET token:$TOKEN" 2>/dev/null)
-check "token stored in Redis"          grep -q 'alice@example.com' <<<"$REDIS_VAL"
+check "default lifetime: 15 minutes"   grep -q '"expires_in": *900' <<<"$RESP"
+redis() { k exec sts/token-service-redis -- sh -c \
+  'REDISCLI_AUTH="$(cat /etc/secrets/redis/password)" redis-cli "$@"' redis-cli "$@" 2>/dev/null; }
+KEY="token:$(printf '%s' "$TOKEN" | sha256sum | cut -d' ' -f1)"
+REDIS_VAL=$(redis GET "$KEY")
+check "record stored under the token's hash" grep -q '"email":"alice@example.com"' <<<"$REDIS_VAL"
+check "record names the client"        grep -q '"client_id":"login-service"' <<<"$REDIS_VAL"
+check "raw token is not a Redis key"   test "$(redis EXISTS "token:$TOKEN")" = 0
+ttl_ok() { local t; t=$(redis TTL "$KEY"); (( t > 0 && t <= 900 )); }
+check "Redis TTL at most 15 minutes"   ttl_ok
+validate() {  # ValidateToken over gRPC, from the API pod (the only one allowed to call it)
+  k exec deploy/token-service-api -- python -c '
+import grpc, os, sys, token_pb2, token_pb2_grpc
+ch = grpc.insecure_channel(os.environ["TOKEN_SERVICE_HOST"])
+r = token_pb2_grpc.TokenServiceStub(ch).ValidateToken(token_pb2.ValidateTokenRequest(token=sys.argv[1]), timeout=5)
+print(r.valid, r.client_id, ",".join(r.permissions))' "$1" 2>&1
+}
+validates() { [[ "$(validate "$TOKEN")" == "True login-service "*read:data* ]]; }
+check "ValidateToken returns client and permissions" validates
+check "ValidateToken refuses an unknown token" test "$(validate "$(printf 'f%.0s' {1..64})")" = "False  "
+
+echo "Client grants"
+check "research-portal -> alice: 200"  test "$(code alice@example.com -H "Authorization: Bearer $(jwt research-portal)")" = 200
+check "research-portal -> bob: 403"    test "$(code bob@example.com -H "Authorization: Bearer $(jwt research-portal)")" = 403
+check "client with no grants: 403"     test "$(code alice@example.com -H "Authorization: Bearer $(jwt billing-service)")" = 403
 
 echo "Cluster layout"
 zone_of() { kubectl get node "$1" -o jsonpath='{.metadata.labels.topology\.kubernetes\.io/zone}'; }

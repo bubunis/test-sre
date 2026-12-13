@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs once, when Postgres creates the database (after the schema in init.sql).
-# Creates the login the API uses: it can read the three tables it needs and
+# Creates the login the API uses: it can read the four tables it needs and
 # nothing else - no writes, no DDL, no other databases, not a superuser.
 # The password comes from a secret file, never from this repo.
 # (The Postgres image sources this file, so no `set -e`/`exit` here.)
@@ -19,7 +19,7 @@ REVOKE ALL ON DATABASE :"db" FROM PUBLIC;
 GRANT CONNECT ON DATABASE :"db" TO :"app_user";
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO :"app_user";
-GRANT SELECT ON users, memberships, group_permissions TO :"app_user";
+GRANT SELECT ON users, memberships, group_permissions, client_grants TO :"app_user";
 ALTER ROLE :"app_user" SET statement_timeout = '2s';
 SQL
 fi

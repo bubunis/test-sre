@@ -630,6 +630,18 @@
           "legendFormat": "delivered, not acknowledged",
           "range": true,
           "instant": false
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "max(token_events_dead_letter_length)",
+          "legendFormat": "dead-lettered (kept)",
+          "range": true,
+          "instant": false
         }
       ],
       "fieldConfig": {
@@ -729,6 +741,30 @@
           "editorMode": "code",
           "expr": "sum by (result) (rate(token_events_processed_total[$__rate_interval]))",
           "legendFormat": "processed {{result}}",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum(rate(token_events_reclaimed_total[$__rate_interval]))",
+          "legendFormat": "reclaimed from a stopped worker",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum(rate(token_events_dead_lettered_total[$__rate_interval]))",
+          "legendFormat": "dead-lettered",
           "range": true,
           "instant": false
         }

@@ -67,6 +67,9 @@ jobs:
       - name: Image-pull drill (image gone from the nodes, then recovered)
         run: bash deploy/kind/image-pull-drill.sh
 
+      - name: Audit-event retry drill (stuck events reclaimed, poison event dead-lettered)
+        run: bash deploy/kind/audit-retry-drill.sh
+
       - name: Diagnostics (on failure)
         if: failure()
         run: |

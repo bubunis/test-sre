@@ -81,7 +81,7 @@ CI runs on every push and pull request to `main`:
 - **`ci.yml` (Docker Compose):** unit tests and image builds; `/health` and the Go `/metrics` respond; requests without a valid JWT get 401 or 403; a valid JWT gets alice's token with the right permissions, and the token is in Redis.
 - **`ci.yml`, security scans:** gitleaks over the full history; `scripts/check-vulns.sh` (govulncheck for Go, pip-audit for Python; run it locally the same way); Trivy on both images (fails on a fixable HIGH or CRITICAL finding).
 - **`ci.yml`, on main only:** `publish-images` pushes both images to GHCR, scans them, signs them and attaches an SBOM and provenance; `promote` commits their digests to `deploy/gitops/apps/images.yaml`. See [IMAGES.md](IMAGES.md).
-- **`kubernetes.yml` (kind):** the same scripts as on a laptop (`up.sh`, `CHAOS=1 smoke.sh`, `check.sh`, `policy-check.sh`, `image-pull-drill.sh`), deploying the pull request's own images through Argo CD, on amd64, and also on arm64 when the repo is public.
+- **`kubernetes.yml` (kind):** the same scripts as on a laptop (`up.sh`, `CHAOS=1 smoke.sh`, `check.sh`, `policy-check.sh`, `image-pull-drill.sh`, `audit-retry-drill.sh`), deploying the pull request's own images through Argo CD, on amd64, and also on arm64 when the repo is public.
 - **`kubernetes.yml`, image policy:** Kyverno and the image policies on a small kind cluster: the signed images are admitted, tags, local builds and other signers are refused.
 - **`image-rescan.yml`:** every night, Trivy on the deployed digests with the latest vulnerability data.
 
@@ -121,12 +121,14 @@ CI runs on every push and pull request to `main`:
 ├── golang-service/
 │   ├── main.go                  # gRPC server
 │   ├── queue.go, health.go, logging.go, grpc_metrics.go
-│   ├── internal/tokenpolicy/    # token lifetime and email rules + tests
+│   ├── internal/tokenpolicy/    # token lifetime, email, client id and permission rules + tests
+│   ├── internal/tokenrecord/    # what Redis keeps per token, under a hash of it + tests
 │   ├── go.mod, go.sum
 │   └── proto/                   # generated protobuf code
 ├── database/
-│   ├── init.sql                 # schema and sample data
-│   └── app-role.sh              # creates the read-only token_api login
+│   ├── init.sql                 # schema, sample data and client grants
+│   ├── app-role.sh              # creates the read-only token_api login
+│   └── migrations/              # one-off SQL for databases created before a schema change
 ├── observability/
 │   ├── otel-collector/config.yaml     # receives OTLP, masks emails, sends to Tempo and Loki
 │   ├── tempo/tempo.yaml

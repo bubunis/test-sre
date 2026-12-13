@@ -20,6 +20,15 @@ CREATE TABLE group_permissions (
     permission VARCHAR(100) NOT NULL
 );
 
+-- Which users each calling service may request tokens for: the members of the
+-- groups it is granted. client_id is the JWT's client id (azp). No row, no
+-- access; delete the row to revoke. Tokens carry only the granted groups' permissions.
+CREATE TABLE client_grants (
+    client_id VARCHAR(63) NOT NULL,
+    group_id VARCHAR(36) NOT NULL REFERENCES groups(id),
+    PRIMARY KEY (client_id, group_id)
+);
+
 -- Seed data
 INSERT INTO groups VALUES ('grp-1', 'researchers'), ('grp-2', 'admins');
 
@@ -34,3 +43,9 @@ INSERT INTO users VALUES
 INSERT INTO memberships VALUES
     ('user-1', 'grp-1'),  -- alice is a researcher
     ('user-2', 'grp-2');  -- bob is an admin
+
+INSERT INTO client_grants VALUES
+    ('login-service',   'grp-1'),  -- the login service signs in everyone
+    ('login-service',   'grp-2'),
+    ('admin-console',   'grp-2'),  -- admins only
+    ('research-portal', 'grp-1');  -- researchers only

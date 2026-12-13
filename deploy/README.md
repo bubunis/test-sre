@@ -25,6 +25,7 @@ deploy/
 │   ├── policy-check.sh     # network policies, HPAs, Argo CD sync and self-heal
 │   ├── image-policy-test.sh # Kyverno image policies on a separate small cluster
 │   ├── image-pull-drill.sh # image gone from the nodes: what fails, how to recover
+│   ├── audit-retry-drill.sh # stuck audit events reclaimed, a poison event dead-lettered
 │   ├── load.sh             # steady load, to watch the HPAs scale
 │   ├── debug.sh            # pods, events, logs when something is stuck
 │   └── down.sh             # delete the cluster

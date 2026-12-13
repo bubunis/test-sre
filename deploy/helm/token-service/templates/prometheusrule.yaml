@@ -100,7 +100,12 @@ spec:
           for: 15m
           labels: { severity: warning }
           annotations:
-            summary: Token events were delivered but never acknowledged (a worker died mid-event)
+            summary: Token events stay unacknowledged although stuck ones are reclaimed after a minute (is every worker failing?)
+        - alert: TokenEventsDeadLettered
+          expr: sum(increase(token_events_dead_lettered_total[30m])) > 0
+          labels: { severity: warning }
+          annotations:
+            summary: 'Token events were moved to token-events-dead after 5 failed deliveries ({{`{{ $value | humanize }}`}} in 30 min)'
         - alert: TokenRequestsRateLimited
           expr: sum by (client_id) (rate(token_requests_rate_limited_total[5m])) > 1
           for: 10m

@@ -8,6 +8,15 @@ package main
 // the event. The trace context travels inside the event, so the worker's span
 // joins the original request's trace.
 //
+// Delivery is at least once. If a worker stops after receiving an event but
+// before acknowledging it (its pod is killed, say), the event stays pending
+// under that worker's name, and a new pod has a new name. So every pod also
+// runs reclaimStuckTokenEvents: it takes over events that have been pending
+// for TOKEN_EVENT_CLAIM_IDLE_SECONDS (default 60) and processes them again.
+// An event delivered 5 times without success goes to the stream
+// "token-events-dead" instead, so one bad event can't loop forever.
+// An event can therefore be processed twice: audit consumers dedupe by event_id.
+//
 // Metrics:
 //   token_events_enqueued_total{result}     events added (ok / error)
 //   token_events_processed_total{result}    events handled (ok / error)
@@ -16,6 +25,9 @@ package main
 //   token_events_stream_length              entries kept in the stream (capped at about 10,000)
 //   token_event_processing_seconds          time the worker spends on one event
 //   token_event_queue_latency_seconds       time from enqueue to processed
+//   token_events_reclaimed_total            events taken over from a worker that stopped
+//   token_events_dead_lettered_total        events moved to token-events-dead
+//   token_events_dead_letter_length         entries in token-events-dead
 //
 // TOKEN_EVENT_WORK_MS (default 0) adds an artificial delay per event, to demo a growing queue.
 
@@ -36,9 +48,11 @@ import (
 )
 
 const (
-	eventStream    = "token-events"
-	eventGroup     = "audit"
-	eventStreamMax = 10000
+	eventStream      = "token-events"
+	eventGroup       = "audit"
+	eventStreamMax   = 10000
+	deadLetterStream = "token-events-dead"
+	maxDeliveries    = 5
 )
 
 var (
@@ -78,14 +92,30 @@ var (
 		Help:    "Time from adding a token event to the worker finishing it.",
 		Buckets: []float64{0.001, 0.005, 0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30},
 	})
+
+	eventsReclaimed = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "token_events_reclaimed_total",
+		Help: "Token events taken over from a worker that received them but never acknowledged them.",
+	})
+
+	eventsDeadLettered = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "token_events_dead_lettered_total",
+		Help: "Token events moved to the dead-letter stream after too many deliveries.",
+	})
+
+	deadLetterLength = promauto.NewGauge(prometheus.GaugeOpts{
+		Name: "token_events_dead_letter_length",
+		Help: "Entries in the token-events-dead stream.",
+	})
 )
 
 // enqueueTokenEvent adds a token_minted event. A failure is logged and counted
 // but does not fail the mint: the token itself is already stored.
-func enqueueTokenEvent(ctx context.Context, rdb *redis.Client, user string, ttl time.Duration) {
+func enqueueTokenEvent(ctx context.Context, rdb *redis.Client, user, clientID string, ttl time.Duration) {
 	values := map[string]any{
 		"event":       "token_minted",
 		"user":        user,
+		"client_id":   clientID,
 		"ttl_seconds": strconv.FormatInt(int64(ttl.Seconds()), 10),
 		"enqueued_at": strconv.FormatInt(time.Now().UnixNano(), 10),
 	}
@@ -157,7 +187,8 @@ func processTokenEvent(ctx context.Context, rdb *redis.Client, tracer trace.Trac
 	start := time.Now()
 	// The work: write the audit record. A real system might store it or notify another team.
 	logger.InfoContext(msgCtx, "audit: token minted",
-		"user", fields["user"], "ttl_seconds", fields["ttl_seconds"], "event_id", m.ID)
+		"user", fields["user"], "client_id", fields["client_id"],
+		"ttl_seconds", fields["ttl_seconds"], "event_id", m.ID)
 	if workDelay > 0 {
 		sleep(ctx, workDelay)
 	}
@@ -188,6 +219,9 @@ func pollTokenEventQueue(ctx context.Context, rdb *redis.Client) {
 		if n, err := rdb.XLen(ctx, eventStream).Result(); err == nil {
 			streamLength.Set(float64(n))
 		}
+		if n, err := rdb.XLen(ctx, deadLetterStream).Result(); err == nil {
+			deadLetterLength.Set(float64(n))
+		}
 		groups, err := rdb.XInfoGroups(ctx, eventStream).Result()
 		if err != nil {
 			continue
@@ -196,6 +230,119 @@ func pollTokenEventQueue(ctx context.Context, rdb *redis.Client) {
 			if g.Name == eventGroup {
 				queueDepth.Set(float64(g.Lag))
 				queuePending.Set(float64(g.Pending))
+			}
+		}
+	}
+}
+
+// reclaimStuckTokenEvents runs beside the worker. Every half claim period it
+// takes over events that some worker received but hasn't acknowledged for a
+// whole claim period, and processes them here. It also removes consumers that
+// own nothing and have been idle for an hour: names of pods that are gone.
+func reclaimStuckTokenEvents(ctx context.Context, rdb *redis.Client, consumer string) {
+	claimIdle := time.Duration(envInt("TOKEN_EVENT_CLAIM_IDLE_SECONDS", 60)) * time.Second
+	if claimIdle < 2*time.Second {
+		claimIdle = 2 * time.Second
+	}
+	tracer := otel.Tracer("go-token-service")
+	ticker := time.NewTicker(claimIdle / 2)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		reclaimOnce(ctx, rdb, tracer, consumer, claimIdle)
+		removeIdleConsumers(ctx, rdb, consumer)
+	}
+}
+
+func reclaimOnce(ctx context.Context, rdb *redis.Client, tracer trace.Tracer, consumer string, claimIdle time.Duration) {
+	pending, err := rdb.XPendingExt(ctx, &redis.XPendingExtArgs{
+		Stream: eventStream,
+		Group:  eventGroup,
+		Idle:   claimIdle,
+		Start:  "-",
+		End:    "+",
+		Count:  100,
+	}).Result()
+	if err != nil {
+		if !errors.Is(err, redis.Nil) && ctx.Err() == nil {
+			logger.Warn("listing pending token events failed", "error", err.Error())
+		}
+		return
+	}
+	for _, p := range pending {
+		// MinIdle again: if another pod claimed it a moment ago, this returns nothing
+		msgs, err := rdb.XClaim(ctx, &redis.XClaimArgs{
+			Stream:   eventStream,
+			Group:    eventGroup,
+			Consumer: consumer,
+			MinIdle:  claimIdle,
+			Messages: []string{p.ID},
+		}).Result()
+		if err != nil {
+			logger.Warn("claiming a pending token event failed", "error", err.Error(), "event_id", p.ID)
+			continue
+		}
+		if len(msgs) == 0 {
+			continue // claimed elsewhere, or trimmed from the stream (Redis drops it from the pending list)
+		}
+		eventsReclaimed.Inc()
+		logger.Warn("reclaimed a token event from a stopped worker",
+			"event_id", p.ID, "from_consumer", p.Consumer, "deliveries", p.RetryCount+1)
+		if p.RetryCount >= maxDeliveries {
+			deadLetter(ctx, rdb, msgs[0], p.RetryCount+1)
+			continue
+		}
+		processTokenEvent(ctx, rdb, tracer, msgs[0], 0)
+	}
+}
+
+// deadLetter copies an event to token-events-dead and acknowledges it. If the
+// acknowledgement fails it stays pending and is dead-lettered again next round
+// (a duplicate in the dead-letter stream, never a lost event).
+func deadLetter(ctx context.Context, rdb *redis.Client, m redis.XMessage, deliveries int64) {
+	values := map[string]any{
+		"original_id": m.ID,
+		"deliveries":  strconv.FormatInt(deliveries, 10),
+	}
+	for k, v := range m.Values {
+		if _, taken := values[k]; !taken {
+			values[k] = v
+		}
+	}
+	if err := rdb.XAdd(ctx, &redis.XAddArgs{
+		Stream: deadLetterStream,
+		MaxLen: eventStreamMax,
+		Approx: true,
+		Values: values,
+	}).Err(); err != nil {
+		logger.Error("could not dead-letter a token event", "error", err.Error(), "event_id", m.ID)
+		return
+	}
+	if err := rdb.XAck(ctx, eventStream, eventGroup, m.ID).Err(); err != nil {
+		logger.Error("could not acknowledge a dead-lettered token event", "error", err.Error(), "event_id", m.ID)
+		return
+	}
+	eventsDeadLettered.Inc()
+	logger.Error("token event moved to the dead-letter stream",
+		"event_id", m.ID, "deliveries", deliveries, "stream", deadLetterStream)
+}
+
+// removeIdleConsumers deletes consumers that own no pending events and have
+// been idle for an hour. A live worker that was just idle is recreated by its
+// next read, so this never loses anything.
+func removeIdleConsumers(ctx context.Context, rdb *redis.Client, self string) {
+	consumers, err := rdb.XInfoConsumers(ctx, eventStream, eventGroup).Result()
+	if err != nil {
+		return
+	}
+	for _, c := range consumers {
+		if c.Name != self && c.Pending == 0 && c.Idle > time.Hour {
+			if err := rdb.XGroupDelConsumer(ctx, eventStream, eventGroup, c.Name).Err(); err == nil {
+				logger.Info("removed an idle token event consumer", "consumer", c.Name)
 			}
 		}
 	}

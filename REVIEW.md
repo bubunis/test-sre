@@ -74,9 +74,9 @@ CD to deploy.
 
 ## Known gaps
 
-The biggest ones: a caller with the `token:mint` scope can request a token for
-any user, the token record in Redis holds only the email, and stuck audit
-events aren't retried. They're listed with fixes in
+The biggest ones: traffic between the API and the Go service isn't encrypted
+or authenticated (mTLS), the Compose setup isn't hardened like the Kubernetes
+one, and client grants are managed in SQL. They're listed with fixes in
 [`docs/SECURITY-HARDENING.md`](docs/SECURITY-HARDENING.md).
 
 ## How I built it

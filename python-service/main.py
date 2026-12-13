@@ -202,16 +202,22 @@ def request_token(req: TokenRequest, caller: Caller = Depends(require_caller)):
         )
     logger.info(f"Token request for {req.user_email}", extra={"client_id": caller.client_id})
 
+    # A caller may only get tokens for members of the groups it is granted
+    # (client_grants), and the token carries only those groups' permissions.
+    # No grant, no token: a new client starts with no access at all.
     try:
         row = db.fetchone(
             "user_permissions",
             """
-            SELECT ARRAY_AGG(DISTINCT gp.permission)
-            FROM users u JOIN memberships m ON u.id = m.user_id
-            JOIN group_permissions gp ON m.group_id = gp.group_id
-            WHERE u.email = %s
+            SELECT EXISTS (SELECT 1 FROM users WHERE email = %(email)s),
+                   ARRAY_AGG(DISTINCT gp.permission ORDER BY gp.permission)
+            FROM users u
+            JOIN memberships m ON m.user_id = u.id
+            JOIN client_grants cg ON cg.group_id = m.group_id AND cg.client_id = %(client)s
+            JOIN group_permissions gp ON gp.group_id = m.group_id
+            WHERE u.email = %(email)s
         """,
-            (req.user_email,),
+            {"email": req.user_email, "client": caller.client_id},
         )
     except PoolTimeout:
         logger.warning("database pool exhausted", extra={"client_id": caller.client_id})
@@ -223,14 +229,24 @@ def request_token(req: TokenRequest, caller: Caller = Depends(require_caller)):
         )
         raise HTTPException(status_code=503, detail="Database unavailable") from None
 
-    if not row or not row[0]:
+    user_exists, permissions = row
+    if not user_exists:
         logger.info(f"User not found: {req.user_email}")
         raise HTTPException(status_code=404, detail="User not found")
+    if not permissions:
+        logger.warning(
+            f"Client not allowed to request tokens for {req.user_email}",
+            extra={"client_id": caller.client_id},
+        )
+        raise HTTPException(
+            status_code=403, detail="This client may not request tokens for this user"
+        )
 
+    # No ttl_seconds: the Go service's default lifetime (15 minutes) applies
     try:
         resp = token_stub.MintToken(
             token_pb2.MintTokenRequest(
-                user_email=req.user_email, permissions=row[0], ttl_seconds=3600
+                user_email=req.user_email, permissions=permissions, client_id=caller.client_id
             ),
             timeout=GRPC_TIMEOUT,
         )
@@ -241,8 +257,8 @@ def request_token(req: TokenRequest, caller: Caller = Depends(require_caller)):
         )
         raise HTTPException(status_code=503, detail="Token service unavailable") from None
 
-    logger.info(f"Token issued for {req.user_email}")
-    return {"token": resp.token, "permissions": row[0]}
+    logger.info(f"Token issued for {req.user_email}", extra={"client_id": caller.client_id})
+    return {"token": resp.token, "permissions": permissions, "expires_in": resp.expires_in_seconds}
 
 
 if __name__ == "__main__":
