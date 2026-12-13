@@ -294,7 +294,7 @@ jobs:
       run: bash scripts/scan-image.sh "$IMAGE@${{ steps.build.outputs.digest }}"
 
     - name: Install cosign
-      uses: sigstore/cosign-installer@v4
+      uses: sigstore/cosign-installer@v4.1.4
 
     - name: Sign (keyless)
       run: cosign sign --yes "$IMAGE@${{ steps.build.outputs.digest }}"
