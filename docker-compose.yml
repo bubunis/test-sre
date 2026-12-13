@@ -36,7 +36,7 @@ services:
   otel-collector:
     # Same distribution and version as on Kubernetes (the chart's appVersion):
     # it has the transform processor used to mask emails
-    image: otel/opentelemetry-collector-k8s:0.163.2@sha256:cce4142919331aa26dd9e2900b0583dac12c44d2f87c270d3a2110912d4785a9
+    image: otel/opentelemetry-collector-k8s:0.166.0@sha256:63bcccd12e33bc33eccd8b2d207463c983fd1b452c7c6f02d6cb9758c5d553b7
     command: ["--config=/etc/otelcol/config.yaml"]
     volumes:
       - ./observability/otel-collector/config.yaml:/etc/otelcol/config.yaml:ro
