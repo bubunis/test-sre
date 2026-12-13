@@ -26,7 +26,7 @@ for i in $(seq 1 "$CLIENTS"); do
   worker "$jwt" >> "$out" &
 done
 echo "load: $CLIENTS clients for ${DURATION}s against $API"
-for _ in $(seq 1 $((DURATION / 30))); do
+for i in $(seq 1 $((DURATION / 30))); do
   sleep 30
   kubectl -n token-service get hpa --no-headers 2>/dev/null | awk '{print "  " $1 ": " $3 " replicas " $6}'
 done

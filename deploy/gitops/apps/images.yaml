@@ -1,0 +1,11 @@
+# Images Argo CD deploys in GitOps mode, by digest. CI writes this file (the
+# promote job in .github/workflows/ci.yml) after the images built from main
+# passed the scan and were signed. Empty until the first main build.
+# Roll back with git revert.
+images:
+  api:
+    repository: ghcr.io/bubunis/test-sre/token-api
+    digest: ""
+  grpc:
+    repository: ghcr.io/bubunis/test-sre/token-grpc
+    digest: ""

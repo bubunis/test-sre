@@ -49,7 +49,7 @@ need_api() {
     echo "API not reachable at $API. Start the stack first: docker compose up -d"; exit 1; }
 }
 
-# ---- dev JWTs (created once per run, reused by every request) ----
+# dev JWTs (created once per run, reused by every request)
 make_token() {  # make_token <name> <client_id> <scope> <ttl_seconds>
   $DEV_TOKEN "$2" "$3" "$4" 2>/dev/null > "$TOKDIR/$1"
   [ -s "$TOKDIR/$1" ] || { echo "Could not create dev token '$1' (is the stack built?)"; exit 1; }
@@ -64,7 +64,7 @@ prepare_tokens() {
   make_token expired  login-service    token:mint -120
 }
 
-# ---- one HTTP request; prints the status code (000 = no response) ----
+# one HTTP request; prints the status code (000 = no response)
 req() {  # req <token-name|none|garbage> <email>
   local auth=""
   case "$1" in
@@ -82,7 +82,7 @@ req() {  # req <token-name|none|garbage> <email>
 }
 export -f req
 
-# ---- request mixes: prints "<token> <email>" lines ----
+# request mixes: prints "<token> <email>" lines
 gen_lines() {  # gen_lines <mix> <count>
   local i=0 r
   while [ "$i" -lt "$2" ]; do
@@ -100,7 +100,7 @@ gen_lines() {  # gen_lines <mix> <count>
   done
 }
 
-# ---- send <rps> requests per second for <seconds>, appending status codes ----
+# send <rps> requests per second for <seconds>, appending status codes
 traffic() {  # traffic <seconds> <requests_per_second> <mix>
   local end=$(( $(date +%s) + $1 ))
   while [ "$(date +%s)" -lt "$end" ]; do
@@ -139,7 +139,7 @@ run() {  # run <name> <description> <command...>
   summary
 }
 
-# ---- scenarios ----
+# scenarios
 outage() {  # outage <service> <seconds_down>
   traffic $(( $2 + 50 )) 4 valid &
   local bg=$!

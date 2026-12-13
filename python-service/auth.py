@@ -13,6 +13,7 @@ Configuration is read once at start-up and the service refuses to start
 if it is incomplete (fail closed). There is deliberately no switch that
 turns authentication off.
 """
+
 from __future__ import annotations
 
 import logging
@@ -52,15 +53,13 @@ class JWTSettings:
     ca_file: str | None
 
     @classmethod
-    def from_env(cls) -> "JWTSettings":
+    def from_env(cls) -> JWTSettings:
         issuer = os.getenv("JWT_ISSUER", "").strip()
         audience = os.getenv("JWT_AUDIENCE", "").strip()
         jwks_url = os.getenv("JWT_JWKS_URL", "").strip() or None
         public_key_file = os.getenv("JWT_PUBLIC_KEY_FILE", "").strip() or None
         algorithms = tuple(
-            a.strip()
-            for a in os.getenv("JWT_ALGORITHMS", "RS256,ES256").split(",")
-            if a.strip()
+            a.strip() for a in os.getenv("JWT_ALGORITHMS", "RS256,ES256").split(",") if a.strip()
         )
 
         problems = []
@@ -73,9 +72,7 @@ class JWTSettings:
         if jwks_url and not jwks_url.startswith("https://"):
             problems.append("JWT_JWKS_URL must use https://")
         if not algorithms or set(algorithms) - _ASYMMETRIC_ALGS:
-            problems.append(
-                f"JWT_ALGORITHMS must be a subset of {sorted(_ASYMMETRIC_ALGS)}"
-            )
+            problems.append(f"JWT_ALGORITHMS must be a subset of {sorted(_ASYMMETRIC_ALGS)}")
         if problems:
             raise RuntimeError("Invalid JWT configuration: " + "; ".join(problems))
 
@@ -202,12 +199,12 @@ def require_caller(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="forbidden",
             headers={"WWW-Authenticate": 'Bearer error="insufficient_scope"'},
-        )
+        ) from None
     except jwt.PyJWKClientConnectionError:
         # The issuer's JWKS endpoint is unreachable: our fault, not the caller's.
         logger.error("jwks endpoint unreachable", extra={"jwt.reason": "jwks_unreachable"})
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "service unavailable")
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "service unavailable") from None
     except (jwt.PyJWKClientError, jwt.InvalidTokenError) as exc:
         # Log the failure class only; never the token or its claims.
         logger.info("jwt rejected", extra={"jwt.reason": type(exc).__name__})
-        raise _unauthorized("invalid_token")
+        raise _unauthorized("invalid_token") from None

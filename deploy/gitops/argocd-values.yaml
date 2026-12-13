@@ -22,6 +22,23 @@ configs:
         if obj.status.health.message ~= nil then hs.message = obj.status.health.message end
       end
       return hs
+    # Kyverno policies are Healthy once Kyverno has put them in its webhook,
+    # so the app (next sync wave) never starts before its images are checked
+    resource.customizations.health.policies.kyverno.io_ImageValidatingPolicy: &kyvernoPolicyHealth |
+      hs = { status = "Progressing", message = "waiting for Kyverno to load the policy" }
+      if obj.status ~= nil and obj.status.conditionStatus ~= nil and obj.status.conditionStatus.conditions ~= nil then
+        for _, c in ipairs(obj.status.conditionStatus.conditions) do
+          if c.type == "WebhookConfigured" and c.status == "True" then
+            hs.status = "Healthy"
+            hs.message = c.message
+          end
+        end
+      end
+      return hs
+    resource.customizations.health.policies.kyverno.io_ValidatingPolicy: *kyvernoPolicyHealth
+    # Kyverno's ClusterRoles are filled in by Kubernetes (role aggregation); don't report that as drift
+    resource.compareoptions: |
+      ignoreAggregatedRoles: true
 controller:
   resources:
     requests: { cpu: 100m, memory: 256Mi }

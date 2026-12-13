@@ -1,0 +1,18 @@
+# Ruff: linting and formatting for the Python code (python-service/, scripts/).
+# Run it with `ruff check --fix .` and `ruff format .`, or through pre-commit.
+target-version = "py311"
+line-length = 100
+extend-exclude = ["python-service/token_pb2.py", "python-service/token_pb2_grpc.py"]
+
+[lint]
+# E/W pycodestyle, F pyflakes, I import order, UP pyupgrade, B bugbear
+select = ["E", "W", "F", "I", "UP", "B"]
+# The formatter decides line length; long comments and URLs are fine.
+ignore = ["E501"]
+
+[lint.flake8-bugbear]
+# FastAPI dependencies are declared as default arguments on purpose.
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Header", "fastapi.Query"]
+
+[lint.isort]
+known-first-party = ["auth", "db_pool", "log_setup", "ratelimit", "token_pb2", "token_pb2_grpc"]

@@ -3,10 +3,14 @@ name: CI Pipeline
 on:
   push:
     branches: [ "main" ]
+    # A commit that only changes which digests are deployed (a rollback, or a
+    # manual promote) must not rebuild and promote main again over it
+    paths-ignore: [ "deploy/gitops/apps/images.yaml" ]
   pull_request:
     branches: [ "main" ]
 
-# The workflow only reads the repo; nothing it runs can push or change settings
+# Every job only reads the repo, except the two main-only jobs at the end
+# (publish-images, promote), which each ask for just the extra access they need
 permissions:
   contents: read
 
@@ -15,6 +19,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Lint: the same pre-commit hooks developers run locally (ruff, gofmt, YAML/JSON checks).
+  # gitleaks is skipped here because the security-scans job scans the full history.
+  lint:
+    name: Lint (pre-commit)
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up Go (for gofmt)
+      uses: actions/setup-go@v5
+      with:
+        go-version-file: golang-service/go.mod
+
+    - name: Set up uv
+      uses: astral-sh/setup-uv@v5
+
+    - name: Run pre-commit on all files
+      env:
+        SKIP: gitleaks
+      run: uvx pre-commit@4.7.0 run --all-files --show-diff-on-failure
+
   # JOB 1: Build Validation (Fail Fast)
   build-images:
     name: Build & Validate
@@ -130,31 +156,31 @@ jobs:
           -H "Authorization: Bearer $JWT" \
           -H "Content-Type: application/json" \
           -d '{"user_email": "alice@example.com"}')
-          
+
         # don't print the response: it contains a live token
         echo "API answered with $(echo "$RESPONSE" | jq -r '.permissions | length') permissions"
-        
+
         TOKEN=$(echo $RESPONSE | jq -r .token)
         PERMISSIONS=$(echo $RESPONSE | jq -r '.permissions | join(",")')
-        
+
         if [ "$TOKEN" == "null" ] || [ -z "$TOKEN" ]; then
           echo "ERROR: Failed to generate token!"
           exit 1
         fi
-        
+
         if [[ "$PERMISSIONS" != *"read:data"* ]]; then
           echo "ERROR: Database join failed. Missing permissions!"
           exit 1
         fi
-        
+
         echo "TOKEN=$TOKEN" >> $GITHUB_ENV
 
     - name: Integration Test - Verify Redis Storage
       run: |
         echo "Checking that the Go service stored the token in Redis..."
-        
+
         REDIS_VAL=$(docker compose exec -T -e REDISCLI_AUTH="$(cat secrets/redis_password.txt)" redis redis-cli GET "token:${{ env.TOKEN }}")
-        
+
         if [[ "$REDIS_VAL" != *"alice@example.com"* ]]; then
           echo "ERROR: Token payload not found in Redis!"
           exit 1
@@ -187,28 +213,162 @@ jobs:
       with:
         go-version-file: golang-service/go.mod
 
-    - name: Go vulnerabilities (govulncheck)
-      working-directory: golang-service
-      run: |
-        go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
-        "$(go env GOPATH)/bin/govulncheck" ./...
-
     - name: Set up uv
       uses: astral-sh/setup-uv@v5
 
-    - name: Python vulnerabilities (pip-audit)
-      working-directory: python-service
-      run: |
-        uv export --frozen --no-dev --no-hashes --format requirements-txt > /tmp/requirements.txt
-        uvx pip-audit==2.7.3 -r /tmp/requirements.txt --disable-pip --no-deps
+    # Same script as on a laptop; how each check works is described in it
+    - name: Go vulnerabilities (govulncheck, reachable code only)
+      run: bash scripts/check-vulns.sh go
+
+    - name: Python vulnerabilities (pip-audit, runtime packages in uv.lock)
+      run: bash scripts/check-vulns.sh python
 
     - name: Create secrets (needed to build)
       run: bash scripts/init-secrets.sh
 
-    - name: Image vulnerabilities (trivy, report only for now)
+    # Fails on HIGH/CRITICAL with a fix available; exceptions live in .trivyignore
+    - name: Image vulnerabilities (trivy)
       run: |
         docker compose build golang-service python-service
-        for img in $(docker compose config --images | grep -E 'golang-service|python-service'); do
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.57.1 \
-            image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 0 "$img"
-        done
+        bash scripts/scan-image.sh $(docker compose config --images | grep -E 'golang-service|python-service')
+
+  # JOB 5 (main only): build each image once for amd64 and arm64, push it to
+  # GHCR, scan what was pushed, then sign it and attach an SBOM and build
+  # provenance. An image that fails the scan is never signed, and GitOps mode
+  # (Kyverno) runs only signed images.
+  publish-images:
+    name: Publish ${{ matrix.name }}
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [lint, build-images, test-health-metrics, test-e2e-token-flow, security-scans]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write           # push to ghcr.io
+      id-token: write           # keyless signing: the job's OIDC token gets a short-lived Sigstore certificate
+      attestations: write       # build provenance (actions/attest)
+    strategy:
+      matrix:
+        include:
+          - { name: token-api,  context: python-service }
+          - { name: token-grpc, context: golang-service }
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Image name
+      run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}/${{ matrix.name }}" >> "$GITHUB_ENV"
+
+    - name: Set up QEMU (arm64 build on an amd64 runner)
+      uses: docker/setup-qemu-action@v4
+
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@v4
+
+    - name: Log in to GHCR
+      uses: docker/login-action@v4
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+
+    # The tag is only a label for people; everything after this uses the digest
+    - name: Build and push
+      id: build
+      uses: docker/build-push-action@v7
+      with:
+        context: ${{ matrix.context }}
+        platforms: linux/amd64,linux/arm64
+        push: true
+        tags: ${{ env.IMAGE }}:sha-${{ github.sha }}
+        labels: |
+          org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          org.opencontainers.image.revision=${{ github.sha }}
+        provenance: false       # provenance and SBOM are attached below, signed
+        sbom: false
+
+    - name: Scan the pushed image (both platforms)
+      env:
+        PLATFORMS: linux/amd64 linux/arm64
+        TRIVY_USERNAME: ${{ github.actor }}
+        TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+      run: bash scripts/scan-image.sh "$IMAGE@${{ steps.build.outputs.digest }}"
+
+    - name: Install cosign
+      uses: sigstore/cosign-installer@v4
+
+    - name: Sign (keyless)
+      run: cosign sign --yes "$IMAGE@${{ steps.build.outputs.digest }}"
+
+    # SBOM of the amd64 image; the arm64 image has the same packages
+    - name: SBOM (SPDX, Syft)
+      uses: anchore/sbom-action@v0
+      with:
+        image: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
+        registry-username: ${{ github.actor }}
+        registry-password: ${{ secrets.GITHUB_TOKEN }}
+        format: spdx-json
+        output-file: sbom.spdx.json
+        artifact-name: ${{ matrix.name }}.spdx.json
+
+    - name: Attach the SBOM as a signed attestation
+      run: cosign attest --yes --type spdxjson --predicate sbom.spdx.json "$IMAGE@${{ steps.build.outputs.digest }}"
+
+    - name: Build provenance (SLSA)
+      uses: actions/attest@v4
+      with:
+        subject-name: ${{ env.IMAGE }}
+        subject-digest: ${{ steps.build.outputs.digest }}
+        push-to-registry: true
+        create-storage-record: false   # "linked artifacts" is an organization feature
+
+    - name: Save the digest for the promote job
+      run: |
+        mkdir -p digests
+        echo "${{ steps.build.outputs.digest }}" > "digests/${{ matrix.name }}"
+        echo "$IMAGE@${{ steps.build.outputs.digest }}" >> "$GITHUB_STEP_SUMMARY"
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: digest-${{ matrix.name }}
+        path: digests/${{ matrix.name }}
+        retention-days: 7
+
+  # JOB 6 (main only): record the new digests in git. Argo CD (GitOps mode)
+  # deploys what deploy/gitops/apps/images.yaml says, so this commit is the
+  # deployment, and git revert is the rollback.
+  promote:
+    name: Promote (commit the digests)
+    needs: publish-images
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write           # push one commit to main
+    steps:
+    - name: Checkout main
+      uses: actions/checkout@v4
+      with:
+        ref: main
+
+    - uses: actions/download-artifact@v4
+      with:
+        pattern: digest-*
+        path: digests
+        merge-multiple: true
+
+    - name: Commit deploy/gitops/apps/images.yaml
+      run: |
+        # Main moved on (a newer push with its own run, or a rollback):
+        # don't overwrite that with these older images
+        if [[ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
+          echo "main moved on from $GITHUB_SHA; not promoting these images"; exit 0
+        fi
+        before=$(bash scripts/deployed-images.sh)
+        bash scripts/deployed-images.sh set "ghcr.io/${GITHUB_REPOSITORY,,}" \
+          "$(cat digests/token-api)" "$(cat digests/token-grpc)"
+        if [[ "$(bash scripts/deployed-images.sh)" == "$before" ]]; then
+          echo "same digests as already deployed; nothing to commit"; exit 0
+        fi
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git add deploy/gitops/apps/images.yaml
+        git commit -m "Deploy images built from ${GITHUB_SHA::7}"
+        git push origin HEAD:main

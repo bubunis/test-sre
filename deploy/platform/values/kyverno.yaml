@@ -1,0 +1,15 @@
+# Kyverno, used here only as an admission controller: it checks the images of
+# every pod created in the token-service namespace (deploy/gitops/image-policy).
+# The background, cleanup and reports controllers aren't needed for that and
+# are off: three fewer pods (up to 384 MiB) on a laptop.
+admissionController:
+  replicas: 1                 # production: 3, so a restart doesn't block pod creation
+backgroundController:
+  enabled: false
+cleanupController:
+  enabled: false
+reportsController:
+  enabled: false
+features:
+  admissionReports:
+    enabled: false            # no reports controller to read them

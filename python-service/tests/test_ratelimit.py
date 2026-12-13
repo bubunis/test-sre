@@ -13,7 +13,7 @@ def test_burst_then_refused():
     clock = FakeClock()
     rl = RateLimiter(per_minute=60, burst=3, clock=clock)
     assert [rl.check("svc") for _ in range(3)] == [0, 0, 0]
-    assert rl.check("svc") == 1          # out of tokens: retry after ~1 s
+    assert rl.check("svc") == 1  # out of tokens: retry after ~1 s
 
 
 def test_refills_over_time():
@@ -21,7 +21,7 @@ def test_refills_over_time():
     rl = RateLimiter(per_minute=60, burst=1, clock=clock)
     assert rl.check("svc") == 0
     assert rl.check("svc") > 0
-    clock.t += 1.0                       # 60/min = one token a second
+    clock.t += 1.0  # 60/min = one token a second
     assert rl.check("svc") == 0
 
 

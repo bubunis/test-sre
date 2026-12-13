@@ -5,6 +5,7 @@ bursts of up to `burst`. Buckets live in this process only, so with N API pods
 a client can reach N times the limit; a shared limiter (Redis, or the ingress
 or API gateway) is the production version.
 """
+
 import math
 import threading
 import time
@@ -20,10 +21,10 @@ RATE_LIMITED = Counter(
 
 class RateLimiter:
     def __init__(self, per_minute: int, burst: int, clock=time.monotonic):
-        self.rate = per_minute / 60.0          # tokens added per second
+        self.rate = per_minute / 60.0  # tokens added per second
         self.burst = max(1, burst)
         self.clock = clock
-        self._buckets: dict[str, tuple[float, float]] = {}   # client -> (tokens, last time)
+        self._buckets: dict[str, tuple[float, float]] = {}  # client -> (tokens, last time)
         self._lock = threading.Lock()
 
     def check(self, client_id: str) -> int:

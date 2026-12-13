@@ -23,11 +23,13 @@ deploy/
 │   ├── up.sh               # build, load images, create secrets, helm install
 │   ├── smoke.sh            # e2e + security checks (CHAOS=1: Redis outage too)
 │   ├── policy-check.sh     # network policies, HPAs, Argo CD sync and self-heal
+│   ├── image-policy-test.sh # Kyverno image policies on a separate small cluster
+│   ├── image-pull-drill.sh # image gone from the nodes: what fails, how to recover
 │   ├── load.sh             # steady load, to watch the HPAs scale
 │   ├── debug.sh            # pods, events, logs when something is stuck
 │   └── down.sh             # delete the cluster
 ├── platform/
-│   ├── versions.env        # pinned metrics-server chart
+│   ├── versions.env        # pinned metrics-server and Kyverno charts
 │   ├── values/
 │   └── install.sh          # metrics-server (plain mode; Argo CD installs it in GitOps mode)
 ├── gitops/
@@ -35,6 +37,8 @@ deploy/
 │   ├── argocd-values.yaml
 │   ├── bootstrap.sh        # Argo CD + secrets + the root Application
 │   ├── apps/               # app of apps: one Application per component, with sync waves
+│   │   └── images.yaml     # the signed image digests to deploy (written by CI)
+│   ├── image-policy/       # Kyverno: only signed images, by digest, in token-service
 │   └── observability-config/  # kustomize: dashboards ConfigMap + network policies
 ├── observability/
 │   ├── versions.env        # pinned chart versions
@@ -114,7 +118,7 @@ Installed by `up.sh` (skip with `OBSERVABILITY=0`) into namespace `observability
 api, grpc ──OTLP──▶ otel-collector ──▶ Tempo (traces)
                                    └─▶ Loki  (logs, email masked)
 Prometheus ──scrape (ServiceMonitor)──▶ api /metrics, grpc :9090/metrics
-Grafana ──▶ Prometheus, Loki, Tempo   (same 7 dashboards and data source UIDs as Compose)
+Grafana ──▶ Prometheus, Loki, Tempo   (same 4 dashboards and data source UIDs as Compose)
 ```
 
 - The dashboards are the same JSON files as Compose. A labelled ConfigMap is picked up by Grafana's sidecar, so there's one copy of each dashboard.
@@ -145,16 +149,19 @@ Kubelet probes and `kubectl port-forward` come from the pod's own node, which Ku
 `up.sh` has two modes:
 
 - **Plain** (default): `up.sh` runs `helm upgrade --install` for everything. Fast, works offline, good while changing things.
-- **GitOps** (`GITOPS=1 ./deploy/kind/up.sh`): `up.sh` only builds and loads the images and creates the secrets, then `deploy/gitops/bootstrap.sh` installs Argo CD and one root Application. Argo CD installs everything else from GitHub and keeps it there. CI uses this mode, on the exact commit under test.
+- **GitOps** (`GITOPS=1 ./deploy/kind/up.sh`): `up.sh` only creates the cluster and the secrets, then `deploy/gitops/bootstrap.sh` installs Argo CD and one root Application. Argo CD installs everything else from GitHub and keeps it there. The app runs the images CI published and signed, by digest (`deploy/gitops/apps/images.yaml`), and Kyverno refuses any other image in the `token-service` namespace. Nothing is built on your machine.
+- **GitOps with local images** (`GITOPS=1 IMAGE_SOURCE=local ./deploy/kind/up.sh`): as above, but with images built here and loaded into kind, and no Kyverno. CI uses this mode to test a pull request's code, on the exact commit under test.
 
 ```text
-root Application "token-platform"  (applied by bootstrap.sh: repo, branch, image tag)
-  └─ deploy/gitops/apps  (Helm chart, "app of apps")
+root Application "token-platform"  (applied by bootstrap.sh: repo, branch, image source)
+  └─ deploy/gitops/apps  (Helm chart, "app of apps"; images.yaml holds the digests)
        wave -3  AppProject token-platform   (allowed repos and namespaces)
-       wave -2  metrics-server, observability-config (dashboards + network policies)
-       wave -1  loki, tempo, otel-collector, kube-prometheus-stack
-       wave  0  token-service  (this repo's chart; needs the Prometheus CRDs from wave -1)
+       wave -2  metrics-server, observability-config (dashboards + network policies), kyverno
+       wave -1  loki, tempo, otel-collector, kube-prometheus-stack, image-policy
+       wave  0  token-service  (this repo's chart; needs the Prometheus CRDs and the image policies)
 ```
+
+Kyverno and image-policy are left out with local images. How images get from a commit to the cluster, and the runbook for pull failures: [`docs/IMAGES.md`](../docs/IMAGES.md).
 
 Every Application has automated sync with `prune` (deleted from git → deleted from the cluster) and `selfHeal` (changed by hand → changed back). `policy-check.sh` proves it: it deletes the Go service's NetworkPolicy and waits for Argo CD to restore it.
 
@@ -172,7 +179,6 @@ GITOPS=1 ./deploy/kind/up.sh
 What stays outside git, on purpose:
 
 - **Secrets.** `bootstrap.sh` creates them from `secrets/`. In production: External Secrets (from Vault or a cloud secret manager) or Sealed Secrets, so they can be in git encrypted.
-- **The image tag.** kind gets locally built images, so the tag is passed to the root Application. In production CI would push the image to a registry and commit the new tag (or Argo CD Image Updater would), so git always says what runs.
 - **Argo CD itself.** Installed once with Helm. It could manage itself as one more Application.
 
 ## Autoscaling
@@ -190,7 +196,7 @@ Both Deployments have an HPA on CPU (70% of the request): API 2–5 pods, Go ser
 
 ## Why only 3 nodes
 
-Three kind nodes take ~1.5 GB before any app pod; app + observability bring it to ~5 GB, and Argo CD adds ~0.5 GB in GitOps mode. That fits a laptop (give Docker 4 CPUs / 8 GB) and a GitHub runner (4 CPUs / 16 GB). Production would add a 3-node control plane and 3 zones; with two zones a quorum-based system (etcd, Redis Sentinel) can't survive losing one, so I kept stateful parts single and said so.
+Three kind nodes take ~1.5 GB before any app pod; app + observability bring it to ~5 GB, and Argo CD adds ~0.5 GB in GitOps mode (Kyverno up to 0.4 GB more). That fits a laptop (give Docker 4 CPUs / 8 GB) and a GitHub runner (4 CPUs / 16 GB). Production would add a 3-node control plane and 3 zones; with two zones a quorum-based system (etcd, Redis Sentinel) can't survive losing one, so I kept stateful parts single and said so.
 
 Postgres stays on the node that holds its volume (local storage, like a zonal disk), so the drain test drains the *other* worker.
 
@@ -199,8 +205,8 @@ Postgres stays on the node that holds its volume (local storage, like a zonal di
 - **More traffic.** The HPAs add API and Go pods on CPU (`./deploy/kind/load.sh` shows it). The limits after that are the database (5 API pods × 10 connections = 50, the `token_api` limit) and a single Redis; next steps would be PgBouncer and Redis replicas.
 - **A node goes away.** Pods are spread over two zones with PodDisruptionBudgets; `CHAOS=1 smoke.sh` drains a worker under load and checks `/token` keeps working. Postgres can't move off its node (local volume), which is why production would use a managed or replicated database.
 - **Redis or the Go service fails.** The Go pods go not-ready but aren't restarted (restarting wouldn't fix Redis), `/token` returns 503 within the 2 s deadline, and the API recovers by itself when they're back. The Dependencies dashboard and the burn-rate alert show it.
-- **Debugging a slow or failing request.** Start from the alert or the Overview panel, open an example trace from the Traces dashboard, see which span is slow, then read that request's logs by its trace id.
-- **A bad deploy.** In GitOps mode, revert the commit and Argo CD rolls back; rollouts never drop below the desired replica count (`maxUnavailable: 0`).
+- **Debugging a slow or failing request.** Start from the alert or the Overview panel, open an example trace in Explore → Tempo, see which span is slow, then read that request's logs by its trace id.
+- **A bad deploy.** In GitOps mode, revert the commit and Argo CD rolls back; for a bad image, revert the bot's "Deploy images built from ..." commit, which puts the previous digests back. Rollouts never drop below the desired replica count (`maxUnavailable: 0`).
 
 ## Not here yet
 

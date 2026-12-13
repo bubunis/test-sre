@@ -1,0 +1,35 @@
+name: Nightly image rescan
+
+# New vulnerabilities are published every day. This scans the images GitOps
+# mode deploys (deploy/gitops/apps/images.yaml) again with today's database
+# and fails, which emails the repo owner, when one needs fixing.
+# The fix: a new main build (base image update or dependency bump), or an
+# entry in .trivyignore with an owner and an expiry.
+on:
+  schedule:
+    - cron: "17 3 * * *"        # 03:17 UTC every day
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read                # pull the images from ghcr.io
+
+jobs:
+  rescan:
+    name: Rescan deployed images
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Scan each deployed digest (amd64 and arm64)
+        env:
+          PLATFORMS: linux/amd64 linux/arm64
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          images=$(bash scripts/deployed-images.sh)
+          if [[ -z "$images" ]]; then
+            echo "no digests in deploy/gitops/apps/images.yaml yet (nothing published from main)"; exit 0
+          fi
+          bash scripts/scan-image.sh $images

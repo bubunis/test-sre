@@ -12,7 +12,7 @@ pass=0; fail=0
 ok()  { echo "  PASS  $*"; pass=$((pass+1)); }
 bad() { echo "  FAIL  $*"; fail=$((fail+1)); }
 eventually_200() {  # /token returns 200 within 60 s
-  for _ in $(seq 1 30); do
+  for i in {1..30}; do
     [[ "$(code alice@example.com -H "Authorization: Bearer $JWT")" == 200 ]] && return 0
     sleep 2
   done
@@ -24,13 +24,13 @@ k() { kubectl -n "$NS" "$@"; }
 describe_platform
 echo "API: $API"
 
-# --- wait for the API ---------------------------------------------------------
-for _ in $(seq 1 30); do
+# wait for the API
+for i in {1..30}; do
   [[ "$(curl -s -o /dev/null -w '%{http_code}' "$API/readyz")" == 200 ]] && break
   sleep 2
 done
 
-# --- dev JWTs, signed inside the API image that runs in the cluster -----------
+# dev JWTs, signed inside the API image that runs in the cluster
 # (PyJWT is already there; the private key is mounted read-only, never copied in)
 IMAGE=$(k get deploy token-service-api -o jsonpath='{.spec.template.spec.containers[0].image}')
 jwt() {
@@ -89,7 +89,7 @@ check "token_api can't write"          test "$(psql "select has_table_privilege(
 check "Redis has maxmemory set"        bash -c "kubectl -n $NS exec sts/token-service-redis -- sh -c 'REDISCLI_AUTH=\"\$(cat /etc/secrets/redis/password)\" redis-cli CONFIG GET maxmemory' | grep -qx 209715200"
 
 echo "Load balancing (info)"
-for _ in $(seq 1 20); do code alice@example.com -H "Authorization: Bearer $JWT" >/dev/null; done
+for i in {1..20}; do code alice@example.com -H "Authorization: Bearer $JWT" >/dev/null; done
 for p in $(k get pods -l app.kubernetes.io/name=grpc -o name); do
   # port-forward goes through the pod's own node, which network policies always allow
   k port-forward "$p" 19091:9090 >/dev/null 2>&1 & pf=$!; sleep 2
@@ -126,7 +126,7 @@ if [[ "${CHAOS:-0}" == 1 ]]; then
   victim=${victim#node/}
   echo "  draining $victim (zone $(zone_of "$victim")); Postgres stays on $pg_node"
   errlog=$(mktemp)
-  ( for _ in $(seq 1 60); do
+  ( for i in {1..60}; do
       [[ "$(code alice@example.com -H "Authorization: Bearer $JWT")" == 200 ]] || echo x
       sleep 1
     done ) > "$errlog" &
