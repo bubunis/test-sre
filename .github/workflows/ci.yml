@@ -213,20 +213,15 @@ jobs:
       with:
         go-version-file: golang-service/go.mod
 
-    - name: Go vulnerabilities (govulncheck)
-      working-directory: golang-service
-      run: |
-        go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
-        "$(go env GOPATH)/bin/govulncheck" ./...
-
     - name: Set up uv
       uses: astral-sh/setup-uv@v5
 
-    - name: Python vulnerabilities (pip-audit)
-      working-directory: python-service
-      run: |
-        uv export --frozen --no-dev --no-hashes --format requirements-txt > /tmp/requirements.txt
-        uvx pip-audit==2.7.3 -r /tmp/requirements.txt --disable-pip --no-deps
+    # Same script as on a laptop; how each check works is described in it
+    - name: Go vulnerabilities (govulncheck, reachable code only)
+      run: bash scripts/check-vulns.sh go
+
+    - name: Python vulnerabilities (pip-audit, runtime packages in uv.lock)
+      run: bash scripts/check-vulns.sh python
 
     - name: Create secrets (needed to build)
       run: bash scripts/init-secrets.sh
