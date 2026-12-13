@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
 
     - name: Set up Go (for gofmt)
       uses: actions/setup-go@v5
@@ -47,7 +47,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
 
     - name: Create secrets
       run: bash scripts/init-secrets.sh
@@ -78,7 +78,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
 
     - name: Create secrets
       run: bash scripts/init-secrets.sh
@@ -119,7 +119,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
 
     - name: Create secrets
       run: bash scripts/init-secrets.sh
@@ -201,7 +201,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - name: Checkout code (full history, for the secret scan)
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         fetch-depth: 0
 
@@ -253,7 +253,7 @@ jobs:
           - { name: token-grpc, context: golang-service }
     steps:
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
 
     - name: Image name
       run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}/${{ matrix.name }}" >> "$GITHUB_ENV"
@@ -344,7 +344,7 @@ jobs:
       contents: write           # push one commit to main
     steps:
     - name: Checkout main
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         ref: main
 
