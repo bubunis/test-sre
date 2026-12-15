@@ -3,7 +3,7 @@
 # (govulncheck in CI). 1.26 = latest supported line; Dependabot proposes its patch releases.
 # Runs on the build machine's CPU and cross-compiles for the target, so a
 # multi-arch build (amd64 + arm64 in CI) doesn't need an emulated Go compiler.
-FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine@sha256:d8fb4fff81351d1107e8cf6e1e542e556dcb78bb55e70631c65813e4a4e685dd AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS builder
 ARG TARGETOS TARGETARCH
 
 WORKDIR /src
