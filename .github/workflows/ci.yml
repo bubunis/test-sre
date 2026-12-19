@@ -34,7 +34,7 @@ jobs:
         go-version-file: golang-service/go.mod
 
     - name: Set up uv
-      uses: astral-sh/setup-uv@v5
+      uses: astral-sh/setup-uv@v7
 
     - name: Run pre-commit on all files
       env:
@@ -62,7 +62,7 @@ jobs:
       run: go test ./...
 
     - name: Set up uv
-      uses: astral-sh/setup-uv@v5
+      uses: astral-sh/setup-uv@v7
 
     - name: Python unit tests
       working-directory: python-service
@@ -244,7 +244,7 @@ jobs:
         go-version-file: golang-service/go.mod
 
     - name: Set up uv
-      uses: astral-sh/setup-uv@v5
+      uses: astral-sh/setup-uv@v7
 
     # Same script as on a laptop; how each check works is described in it
     - name: Go vulnerabilities (govulncheck, reachable code only)
