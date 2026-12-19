@@ -1,4 +1,4 @@
-# Pods in the token-service namespace may run our images (ghcr.io/bubunis/test-sre/...)
+# Pods in the token-service namespace may run our images (ghcr.io/bubunis/token-issuance-service/...)
 # only when:
 #   - the image is referenced by digest, not by tag
 #   - it was signed by the CI workflow on main (cosign keyless: the
@@ -26,7 +26,7 @@ spec:
         operations: [CREATE, UPDATE]
         resources: [pods]
   matchImageReferences:
-    - glob: ghcr.io/bubunis/test-sre/*
+    - glob: ghcr.io/bubunis/token-issuance-service/*
   validationConfigurations:
     mutateDigest: false               # never turn a tag into a digest for you: a tag is refused
     verifyDigest: true
@@ -37,7 +37,7 @@ spec:
         keyless:
           identities:
             - issuer: https://token.actions.githubusercontent.com
-              subject: https://github.com/bubunis/test-sre/.github/workflows/ci.yml@refs/heads/main
+              subject: https://github.com/bubunis/token-issuance-service/.github/workflows/ci.yml@refs/heads/main
         ctlog:
           url: https://rekor.sigstore.dev
   attestations:

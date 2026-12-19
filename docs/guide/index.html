@@ -126,7 +126,7 @@ footer { color: var(--muted); font-size: 14px; margin-top: 40px; }
   <p>You need Docker (Docker Desktop on a Mac: give it 4 CPUs and 8 GB), <code>git</code>, <code>openssl</code> and <code>curl</code>. Apple Silicon, Intel and Linux all work; the scripts detect which one you have.</p>
   <ol class="steps">
     <li>Clone the repository and create the local secrets. Nothing secret is in git: this generates passwords and a dev-only key pair into <code>secrets/</code>, which git ignores.
-      <div class="cmd"><pre>git clone https://github.com/bubunis/test-sre.git && cd test-sre
+      <div class="cmd"><pre>git clone https://github.com/bubunis/token-issuance-service.git && cd token-issuance-service
 bash scripts/init-secrets.sh</pre></div>
       <div class="out"><span class="lbl">You should see</span><pre>created secrets/postgres_password.txt
 created secrets/app_db_password.txt

@@ -5,8 +5,8 @@ How the two app images (`token-api`, `token-grpc`) are built, checked, published
 ## From commit to cluster
 
 1. **Pull request.** CI builds both images, runs the tests against them, and scans them with Trivy. A HIGH or CRITICAL vulnerability that has a fix fails the build. Nothing is pushed.
-2. **Merge to main.** After every CI job has passed, `publish-images` builds each image once for amd64 and arm64 and pushes it to `ghcr.io/bubunis/test-sre/<name>`. It then scans the pushed digest (both platforms), and only if that passes:
-   - signs it with cosign, keyless: the signing certificate says "the `ci.yml` workflow on `refs/heads/main` of `bubunis/test-sre`", and the signature is recorded in the public Sigstore log
+2. **Merge to main.** After every CI job has passed, `publish-images` builds each image once for amd64 and arm64 and pushes it to `ghcr.io/bubunis/token-issuance-service/<name>`. It then scans the pushed digest (both platforms), and only if that passes:
+   - signs it with cosign, keyless: the signing certificate says "the `ci.yml` workflow on `refs/heads/main` of `bubunis/token-issuance-service`", and the signature is recorded in the public Sigstore log
    - attaches an SPDX SBOM (made by Syft) as a signed attestation
    - attaches SLSA build provenance (GitHub artifact attestation)
 3. **Promote.** The `promote` job writes the two digests to `deploy/gitops/apps/images.yaml` and commits that to main as `github-actions[bot]`.
@@ -46,7 +46,7 @@ Keep the expiry short (weeks, not years). When it passes, the scan fails again a
 
 ```bash
 IMAGE=$(bash scripts/deployed-images.sh | head -1)
-ID=https://github.com/bubunis/test-sre/.github/workflows/ci.yml@refs/heads/main
+ID=https://github.com/bubunis/token-issuance-service/.github/workflows/ci.yml@refs/heads/main
 cosign verify "$IMAGE" --certificate-identity "$ID" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 cosign verify-attestation --type spdxjson "$IMAGE" --certificate-identity "$ID" \
@@ -77,7 +77,7 @@ kubectl -n token-service describe pod <pod> | sed -n '/Events/,$p'
 
 ## One-time setup on GitHub
 
-- **Make the two packages public**, after the first main build: GitHub → your profile → Packages → `test-sre/token-api` (and `token-grpc`) → Package settings → Change visibility → Public. New GHCR packages start private, and the kind nodes and Kyverno pull without credentials.
+- **Make the two packages public**, after the first main build: GitHub → your profile → Packages → `token-issuance-service/token-api` (and `token-grpc`) → Package settings → Change visibility → Public. New GHCR packages start private, and the kind nodes and Kyverno pull without credentials.
 - **Let the promote job push to main.** Settings → Actions → General → Workflow permissions doesn't need changing (the job asks for `contents: write` itself), but a branch protection rule or ruleset that requires pull requests on main blocks the bot's commit. If you add one, allow GitHub Actions to bypass it, or change `promote` to open a pull request instead.
 - **Test the first signed images.** The promote commit doesn't start workflows, so once the packages are public, run Actions → Kubernetes (kind) → Run workflow on main. Its image-policy job then checks the real signatures; before that it skips the "signed images" cases.
 - **Pull after merging.** Each main build adds the bot's commit, so update your local main (`git pull`) before you branch again.
@@ -88,6 +88,6 @@ kubectl -n token-service describe pod <pod> | sed -n '/Events/,$p'
 - Every push to main builds and promotes new images, even for a docs-only change; the builds aren't byte-for-byte reproducible, so the digests usually change.
 - The SBOM describes the amd64 image. The arm64 image has the same packages, but its SBOM isn't attached separately.
 - Kyverno runs one replica on the laptop and fails closed: while it restarts, no new pod can start in `token-service`. Production would run three.
-- The policies name this repository (`bubunis/test-sre`). A fork must change them, and `images.yaml`, to its own path.
+- The policies name this repository (`bubunis/token-issuance-service`). A fork must change them, and `images.yaml`, to its own path.
 - Signing uses the public Sigstore service, so the repository name and workflow appear in a public log. That's fine for a public repository.
 - The CI tool images (Trivy, curl, grpcurl, gitleaks) are pinned by version, not digest. They never run in the cluster's app namespace.
