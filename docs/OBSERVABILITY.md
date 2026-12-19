@@ -28,7 +28,7 @@ Four dashboards load automatically under **Dashboards → Token Service**:
 
 - **Overview:** is it healthy? Availability against the 99.5% target, request rate, error ratios, mint latency, which services are up, and the latest errors.
 - **Security & Auth:** who's being refused and why, unknown-user lookups (a sign of someone probing), requests per calling service, and any direct calls to the Go service with invalid lifetimes.
-- **Dependencies:** RED metrics for the gRPC calls, the database connection pool (in use, waits, timeouts), and the Redis audit queue (depth, pending, processing time).
+- **Dependencies:** RED metrics for the gRPC calls, the database connection pool (in use, waits, timeouts), and the Redis audit queue (depth, pending, processing time, events reclaimed from a stopped worker, and events dead-lettered after 5 deliveries).
 
 Logs and traces don't need their own dashboards: **Explore** with Loki or Tempo does it, and links between the two.
 

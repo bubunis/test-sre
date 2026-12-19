@@ -1,0 +1,6 @@
+# Findings that gitleaks reports but that are not secrets. One fingerprint per
+# line, as gitleaks prints it; gitleaks scans the whole history, so a fixed
+# file still needs its old commit listed here.
+
+# A made-up 64-character test token in a unit test (since replaced by strings.Repeat)
+31b4822c8b00a32a83a9e45325cc7ef9810bc174:golang-service/internal/tokenrecord/record_test.go:generic-api-key:8

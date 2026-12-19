@@ -35,7 +35,7 @@ run_pod() {
 mint_from() {  # mint_from <namespace> <labels JSON> -> grpcurl output
   run_pod "$1" "$GRPCURL" "$2" args \
     -plaintext -max-time 5 -import-path /p -proto token.proto \
-    -d '{"user_email":"policy-check@example.com"}' \
+    -d '{"user_email":"policy-check@example.com","client_id":"policy-check","permissions":["read:data"]}' \
     "token-service-grpc.$NS:50051" token.TokenService/MintToken
 }
 cant_mint_from() {  # grpcurl ran and timed out (not: the pod was refused, which proves nothing)
@@ -50,7 +50,7 @@ api_can_mint() {
   kubectl -n "$NS" exec deploy/token-service-api -- python -c '
 import grpc, os, token_pb2, token_pb2_grpc
 ch = grpc.insecure_channel(os.environ["TOKEN_SERVICE_HOST"])
-r = token_pb2_grpc.TokenServiceStub(ch).MintToken(token_pb2.MintTokenRequest(user_email="policy-check@example.com"), timeout=5)
+r = token_pb2_grpc.TokenServiceStub(ch).MintToken(token_pb2.MintTokenRequest(user_email="policy-check@example.com", client_id="policy-check", permissions=["read:data"]), timeout=5)
 print("token" if r.token else "none")' 2>&1 | grep -qx token
 }
 # curl exit code 28 = timed out, i.e. dropped by a policy; anything else = it got through

@@ -29,7 +29,7 @@ In GitOps mode, show that only signed images run:
 
 ```bash
 kubectl -n token-service get deploy -o custom-columns=NAME:.metadata.name,IMAGE:.spec.template.spec.containers[0].image
-kubectl -n token-service set image deploy/token-service-api api=ghcr.io/bubunis/test-sre/token-api:latest --dry-run=server   # refused: a tag, not a digest
+kubectl -n token-service set image deploy/token-service-api api=ghcr.io/bubunis/token-issuance-service/token-api:latest --dry-run=server   # refused: a tag, not a digest
 kubectl -n token-service set image deploy/token-service-api api=token-api:dev --dry-run=server                               # refused: not a signed image
 ```
 

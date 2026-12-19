@@ -29,6 +29,15 @@ Both services are configured only through environment variables. Anything secret
 
 `user_email` must be 3 to 254 characters and contain `@`; it is lower-cased before the lookup.
 
+Which users a caller may get tokens for is data, not configuration: the `client_grants` table maps a JWT client id to the groups whose members it may request, and the token carries only those groups' permissions. No row means 403. The seed data (`database/init.sql`) grants `login-service` both groups, `admin-console` the admins and `research-portal` the researchers. To change grants, connect as `postgres` (the API's `token_api` login can only read):
+
+```sql
+INSERT INTO client_grants VALUES ('billing-service', 'grp-1');                    -- grant
+DELETE FROM client_grants WHERE client_id = 'billing-service' AND group_id = 'grp-1';  -- revoke
+```
+
+A database created before grants existed needs `database/migrations/001-client-grants.sql` once (the file says how); `init.sql` only runs on an empty volume.
+
 Endpoints for checks: `GET /livez` (process is up), `GET /readyz` (database and Go service reachable; 503 if not), `GET /metrics`.
 
 ## Go token service (`golang-service`)
@@ -40,11 +49,12 @@ Endpoints for checks: `GET /livez` (process is up), `GET /readyz` (database and 
 | `GRPC_PORT` | `50051` | config | gRPC port |
 | `METRICS_PORT` | `9090` | config | Prometheus metrics port (`/metrics`) |
 | `TOKEN_EVENT_WORK_MS` | `0` | config | Artificial delay per queued event, to demo a growing queue |
+| `TOKEN_EVENT_CLAIM_IDLE_SECONDS` | `60` | config | An audit event unacknowledged this long is taken over and processed again; after 5 deliveries it goes to `token-events-dead` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | unset | config | Where traces and logs go |
 
 Health over the standard gRPC health protocol: service `liveness` is always SERVING while the process runs; service `""` (and `token.TokenService`) is SERVING only while Redis answers. `token-server -healthcheck` checks the local server and exits 0 when ready.
 
-Token lifetimes are fixed in code (`internal/tokenpolicy`): 15 minutes by default, 1 minute to 1 hour.
+Token lifetimes are fixed in code (`internal/tokenpolicy`): 15 minutes by default, 1 minute to 1 hour. `MintToken` also needs a `client_id` and at least one permission. Redis keeps a JSON record (email, permissions, client id, issue time) under `token:<SHA-256 of the token>`, never the token itself (`internal/tokenrecord`).
 
 ## Mapping to Kubernetes
 
@@ -63,5 +73,5 @@ The Helm chart (`deploy/helm/token-service`) does exactly this. Secrets are crea
 
 ## Database and Redis limits
 
-- Postgres: the API logs in as `token_api`, which can only `SELECT` from `users`, `memberships` and `group_permissions` (created on first start by `database/app-role.sh`). The `postgres` superuser is used by Postgres itself and never leaves its container.
+- Postgres: the API logs in as `token_api`, which can only `SELECT` from `users`, `memberships`, `group_permissions` and `client_grants` (created on first start by `database/app-role.sh`). The `postgres` superuser is used by Postgres itself and never leaves its container.
 - Redis: `maxmemory 200mb` with `maxmemory-policy volatile-ttl` (in `secrets/redis.conf`, written by `scripts/init-secrets.sh`). When full, Redis drops the tokens closest to expiry instead of running out of memory.

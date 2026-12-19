@@ -4,7 +4,7 @@ This is my running log of the security work on the token service: what I changed
 
 I used Claude to help draft some of the code, tests and docs. I reviewed every change, ran the tests myself, and made the calls on what to fix and in which order.
 
-*Last updated: 12 December 2026*
+*Last updated: 13 December 2026*
 
 ## Where things stand
 
@@ -17,6 +17,7 @@ I used Claude to help draft some of the code, tests and docs. I reviewed every c
 - **Kubernetes – restricted pods, NetworkPolicies:** done (Step 2b's goal, reached on Kubernetes)
 - **QA review fixes:** done for the high and medium findings (see below)
 - **Supply chain – images:** done. Pinned base images, blocking scans, signed images by digest enforced by Kyverno (see below and [IMAGES.md](IMAGES.md))
+- **Per-client grants, hashed token records, audit retries (review F-01, F-02, F-04, F-10, F-11):** done (see below)
 
 ## What I started with
 
@@ -106,7 +107,7 @@ Why these choices:
 
 **Gotcha:** the expired-token check in CI first came back 200. My test token had expired only 10 seconds earlier, which is inside the 30-second leeway, so the API was right to accept it. The test was wrong. The unit tests hadn't caught it because they used a leeway of 0. I changed the test token to expire 2 minutes earlier, and added a unit test that pins both sides of the boundary. Lesson: test boundaries with the real setting, not a test-only value.
 
-What JWT doesn't solve yet: it proves *who* is calling, not *which users* that caller is allowed to request tokens for. That's decision , per-client grants, and it's still open.
+What JWT doesn't solve: it proves *who* is calling, not *which users* that caller is allowed to request tokens for. Per-client grants, below, close that.
 
 ## Later steps, in short
 
@@ -128,22 +129,40 @@ What JWT doesn't solve yet: it proves *who* is calling, not *which users* that c
 
 **What I didn't get to check here:** the first publish and the first policy test against real signatures happen on the first main build after this change. If the SBOM attestation check gives trouble, that validation in `signed-images.yaml` is the one to look at first.
 
+**Per-client grants (review F-01, rated Critical).** Any caller with a valid `token:mint` JWT could get a token for any user. Now a table, `client_grants`, says which groups each client (the JWT's client id) may request tokens for, and the token carries only those groups' permissions. No row means no access, and deleting the row revokes it. A known user the client isn't granted gets 403; an unknown user still gets 404, which tells a trusted caller that the email exists. I kept that for debuggability; returning 403 for both would hide it.
+
+**What Redis keeps (review F-02, F-10, F-11).** Redis used to hold the raw token as the key and only the email as the value, and the API always asked for a one-hour token. Now:
+
+- The key is a SHA-256 of the token. Someone who reads Redis sees who has a token, but gets nothing they can present. A plain hash is enough because the token is 256 random bits.
+- The value is a JSON record: email, permissions, the client that asked, and when.
+- `ValidateToken` returns the permissions and the client, and answers "unavailable" when Redis is down instead of calling a good token invalid.
+- The API no longer sends a lifetime, so the server default (15 minutes) applies, and the response says `expires_in`.
+- The Go service refuses a mint without a client id or permissions, so nothing that reaches its port can create an anonymous or empty token.
+
+Tokens minted before this change aren't found any more (they were stored under the raw key); they expired within the hour anyway.
+
+**Audit events that got stuck (review F-04).** The worker's consumer name is its pod name, so when a pod died between receiving an event and acknowledging it, that event stayed pending for good. Each Go pod now also claims events that have been pending for a minute and processes them again; after 5 deliveries an event goes to the stream `token-events-dead` and `TokenEventsDeadLettered` fires. Delivery is at least once, so an event can be processed twice: audit consumers dedupe by `event_id`.
+
+**How I tested it.**
+
+- **Unit tests:** the token key never contains the token, the record round-trips and damaged records are refused, and client ids and permissions are validated.
+- **CI on Compose:** alice's record has her email, the client and the permissions, its TTL is at most 900 s, and the raw token is not a key. research-portal gets alice (200) but not bob (403), a client with no grants gets 403, and an unknown user still gets 404.
+- **Kind:** the same checks in `smoke.sh`, plus `ValidateToken` returning the client and permissions. `deploy/kind/audit-retry-drill.sh` hands two events to a "dead" consumer: one is processed again by a real pod, the other, marked as delivered 5 times, ends up in `token-events-dead`.
+- **The grant query:** I ran it against a local Postgres 16 for every client and user combination, including a user in two groups where the client is granted only one, and ran the migration twice on an old database.
+
 ## Still open
 
-- **Any authenticated caller can request any user.** Needs per-client grants.
 - **In Docker Compose, any container on the network can call the Go service directly.** Closed on Kubernetes by NetworkPolicies; the 2b plan (separate Docker networks) would close it in Compose.
 - **Traffic between services isn't encrypted, and the Go service trusts the network, not an identity.** mTLS fixes both: Istio (ambient mode) on Kubernetes, skipped for now for complexity and laptop resources (see 2b), or mTLS in the services themselves.
-- **Tokens are stored in Redis as the raw key.** Anyone who can read Redis can copy a valid token. I want to store a SHA-256 of the token instead.
 - **`/metrics` and `/docs` are on the public port, and the Compose file has no healthchecks.** CI still waits with `sleep 15`.
-- **Permissions aren't stored with the token, and stuck audit events aren't retried.** From the QA review, planned.
+- **Grants are managed in SQL.** There's no admin API or audit trail for changing `client_grants`.
 - **The email pseudonym in logs is an unkeyed hash.** Someone with a list of emails could reverse it; an HMAC with a secret key fixes that.
 - **Secret rotation is manual.**
 
 ## Next
 
 1. mTLS between the API and the Go service.
-2. Per-client grants, hashed token storage, permissions stored with the token.
-3. Compose hardening (healthchecks, read-only containers).
+2. Compose hardening (healthchecks, read-only containers).
 
 ## Commands I keep reaching for
 
@@ -158,9 +177,9 @@ curl -s -X POST http://localhost:8000/token \
   -H "Authorization: Bearer $JWT" -H "Content-Type: application/json" \
   -d '{"user_email": "alice@example.com"}'
 
-# how long a token has left (-1 would mean it never expires)
+# how long a token has left (-1 would mean it never expires); Redis keys are hashes of the token
 docker compose exec -T -e REDISCLI_AUTH="$(cat secrets/redis_password.txt)" \
-  redis redis-cli TTL "token:<token>"
+  redis redis-cli TTL "token:$(printf '%s' '<token>' | shasum -a 256 | cut -d' ' -f1)"
 
 # start each step from an up-to-date main
 git checkout main && git pull && git checkout -b <step-branch>

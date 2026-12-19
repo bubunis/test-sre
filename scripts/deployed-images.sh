@@ -4,7 +4,7 @@
 #   scripts/deployed-images.sh                         # print repository@digest, one per line
 #   scripts/deployed-images.sh set PREFIX API GRPC     # rewrite the file (CI's promote job)
 #
-# PREFIX is the registry path, e.g. ghcr.io/bubunis/test-sre; API and GRPC
+# PREFIX is the registry path, e.g. ghcr.io/bubunis/token-issuance-service; API and GRPC
 # are sha256 digests.
 set -euo pipefail
 cd "$(dirname "$0")/.."

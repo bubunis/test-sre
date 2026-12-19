@@ -67,16 +67,16 @@ expect() {  # expect admitted|refused NAMESPACE DESCRIPTION MANIFEST
 # The webhook can lag the policy status by a few seconds: wait until a
 # tag-only image is refused before trusting any result
 for i in {1..20}; do
-  pod ghcr.io/bubunis/test-sre/token-api:latest | k -n "$NS" apply --dry-run=server -f - >/dev/null 2>&1 || break
+  pod ghcr.io/bubunis/token-issuance-service/token-api:latest | k -n "$NS" apply --dry-run=server -f - >/dev/null 2>&1 || break
   sleep 3
 done
 
 echo "Image policy"
-expect refused "$NS" "our image by tag"      "$(pod ghcr.io/bubunis/test-sre/token-api:latest)"
+expect refused "$NS" "our image by tag"      "$(pod ghcr.io/bubunis/token-issuance-service/token-api:latest)"
 expect refused "$NS" "locally built image"   "$(pod token-api:dev)"
 expect refused "$NS" "Postgres by tag"       "$(pod postgres:15-alpine)"
 expect refused "$NS" "Deployment with a tag" \
-  "$(k create deployment policy-test --image=ghcr.io/bubunis/test-sre/token-grpc:latest --dry-run=client -o yaml)"
+  "$(k create deployment policy-test --image=ghcr.io/bubunis/token-issuance-service/token-grpc:latest --dry-run=client -o yaml)"
 
 images=$(bash scripts/deployed-images.sh)
 if [[ -z "$images" ]]; then

@@ -1,6 +1,6 @@
 # Every container in the token-service namespace must use an allowed image,
 # pinned by digest:
-#   ghcr.io/bubunis/test-sre/token-api or token-grpc   (also checked for a signature: signed-images.yaml)
+#   ghcr.io/bubunis/token-issuance-service/token-api or token-grpc   (also checked for a signature: signed-images.yaml)
 #   postgres or redis from Docker Hub                   (official images, digest pinned in the chart values)
 # A locally built image, a tag-only reference or any other registry is refused.
 apiVersion: policies.kyverno.io/v1
@@ -22,11 +22,11 @@ spec:
   variables:
     - name: allowed
       expression: >-
-        '^(ghcr[.]io/bubunis/test-sre/token-(api|grpc)|postgres|redis)(:[A-Za-z0-9._-]+)?@sha256:[a-f0-9]{64}$'
+        '^(ghcr[.]io/bubunis/token-issuance-service/token-(api|grpc)|postgres|redis)(:[A-Za-z0-9._-]+)?@sha256:[a-f0-9]{64}$'
   validations:
     - expression: >-
         object.spec.containers.all(c, c.image.matches(variables.allowed)) &&
         object.spec.?initContainers.orValue([]).all(c, c.image.matches(variables.allowed))
       message: >-
-        images in token-service must be ghcr.io/bubunis/test-sre/token-api or token-grpc,
+        images in token-service must be ghcr.io/bubunis/token-issuance-service/token-api or token-grpc,
         or postgres or redis, and referenced by digest (name@sha256:...)

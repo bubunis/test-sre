@@ -13,10 +13,12 @@ message MintTokenRequest {
   string user_email = 1;
   repeated string permissions = 2;
   int32 ttl_seconds = 3;
+  string client_id = 4;
 }
 
 message MintTokenResponse {
   string token = 1;
+  int32 expires_in_seconds = 2;
 }
 
 message ValidateTokenRequest {
@@ -26,4 +28,6 @@ message ValidateTokenRequest {
 message ValidateTokenResponse {
   bool valid = 1;
   string user_email = 2;
+  repeated string permissions = 3;
+  string client_id = 4;
 }

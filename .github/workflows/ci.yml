@@ -173,19 +173,49 @@ jobs:
           exit 1
         fi
 
+        # No lifetime requested, so the server default applies: 15 minutes
+        EXPIRES_IN=$(echo "$RESPONSE" | jq -r .expires_in)
+        if [ "$EXPIRES_IN" != 900 ]; then
+          echo "ERROR: expected expires_in 900, got $EXPIRES_IN"
+          exit 1
+        fi
+
         echo "TOKEN=$TOKEN" >> $GITHUB_ENV
 
     - name: Integration Test - Verify Redis Storage
       run: |
-        echo "Checking that the Go service stored the token in Redis..."
+        echo "Checking that the Go service stored the token's record in Redis..."
+        redis() { docker compose exec -T -e REDISCLI_AUTH="$(cat secrets/redis_password.txt)" redis redis-cli "$@"; }
 
-        REDIS_VAL=$(docker compose exec -T -e REDISCLI_AUTH="$(cat secrets/redis_password.txt)" redis redis-cli GET "token:${{ env.TOKEN }}")
+        # The key is a SHA-256 of the token; the token itself is never stored
+        KEY="token:$(printf '%s' "${{ env.TOKEN }}" | sha256sum | cut -d' ' -f1)"
+        REDIS_VAL=$(redis GET "$KEY")
+        TTL=$(redis TTL "$KEY")
+        RAW=$(redis EXISTS "token:${{ env.TOKEN }}")
 
-        if [[ "$REDIS_VAL" != *"alice@example.com"* ]]; then
-          echo "ERROR: Token payload not found in Redis!"
-          exit 1
-        fi
-        echo "SUCCESS: E2E Token flow validated!"
+        fail=0
+        [ "$(echo "$REDIS_VAL" | jq -r .email)" = alice@example.com ] || { echo "ERROR: record has no email"; fail=1; }
+        [ "$(echo "$REDIS_VAL" | jq -r .client_id)" = login-service ]  || { echo "ERROR: record has no client_id"; fail=1; }
+        echo "$REDIS_VAL" | jq -e '.permissions | index("read:data")' >/dev/null || { echo "ERROR: record has no permissions"; fail=1; }
+        [ "$TTL" -gt 0 ] && [ "$TTL" -le 900 ] || { echo "ERROR: TTL is $TTL, want 1..900"; fail=1; }
+        [ "$RAW" = 0 ] || { echo "ERROR: the raw token is a Redis key"; fail=1; }
+        exit $fail
+
+    - name: Integration Test - Clients get tokens only for the users they are granted
+      run: |
+        code() {  # code <client_id> <email>
+          curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:8000/token \
+            -H "Authorization: Bearer $(bash scripts/dev-token.sh "$1")" \
+            -H "Content-Type: application/json" -d "{\"user_email\": \"$2\"}"
+        }
+        fail=0
+        c=$(code research-portal alice@example.com); echo "research-portal -> alice: $c"; [ "$c" = 200 ] || fail=1
+        c=$(code research-portal bob@example.com);   echo "research-portal -> bob:   $c"; [ "$c" = 403 ] || fail=1
+        c=$(code admin-console alice@example.com);   echo "admin-console   -> alice: $c"; [ "$c" = 403 ] || fail=1
+        c=$(code billing-service alice@example.com); echo "no grants       -> alice: $c"; [ "$c" = 403 ] || fail=1
+        c=$(code login-service nobody@example.com);  echo "unknown user:            $c"; [ "$c" = 404 ] || fail=1
+        [ $fail = 0 ] && echo "SUCCESS: E2E Token flow validated!"
+        exit $fail
 
     - name: View Container Logs (On Failure)
       if: failure()
