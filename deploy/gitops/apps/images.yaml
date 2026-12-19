@@ -1,11 +1,11 @@
 # Images Argo CD deploys in GitOps mode, by digest. CI writes this file (the
 # promote job in .github/workflows/ci.yml) after the images built from main
-# passed the scan and were signed. Empty until the first main build after the
-# repository was renamed to token-issuance-service. Roll back with git revert.
+# passed the scan and were signed. Built from commit eef66f591076a42598b8e9983d774aca83c446ec.
+# Roll back with git revert.
 images:
   api:
     repository: ghcr.io/bubunis/token-issuance-service/token-api
-    digest: ""
+    digest: "sha256:f46960e56ee821cf4c4971ffc8ff6fc545dbbdf584b88d405d9af19bff9fcfe3"
   grpc:
     repository: ghcr.io/bubunis/token-issuance-service/token-grpc
-    digest: ""
+    digest: "sha256:6544ceeab49080f8feb421f0d3a3715d661b78646606ab09b8676edf071a0be0"
